@@ -26,7 +26,7 @@ int main(int argc,char**argv){
     float r=ref32(a,b,c), x=fp_fma32(a,b,c), m=FMLA32(c,a,b);
     if(!same32(r,x)){ bad32++; if(i%4==1) cancb32++; if(shown<3){ ex[0]=a; ex[1]=b; ex[2]=c; shown++; printf("f32 a=%a b=%a c=%a ref=%a got=%a\n",a,b,c,r,x); } }
     if(!same32(r,m) && !(r!=r)) badm++;
-    { CPU cpu; memset(&cpu,0,sizeof cpu); cpu.v[0].f[0]=c; cpu.v[1].f[0]=a; cpu.v[2].f[0]=b; v_fmla32(&cpu,0,1,2,1,0); if(!same32(r,cpu.v[0].f[0]) && !(r!=r)) badv++; }
+    { CPU cpu; memset(&cpu,0,sizeof cpu); cpu.v[0].f[0]=c; cpu.v[1].f[0]=a; cpu.v[2].f[0]=b; v_fmla32(cpu.v,0,1,2,1,0); if(!same32(r,cpu.v[0].f[0]) && !(r!=r)) badv++; }
     double A=rd(mode), B=rd(mode), C=rd(mode);
     if(i%4==1){ C=-(A*B); unsigned long long u; memcpy(&u,&C,8); u+=(rnd()%5)-2; memcpy(&C,&u,8); canc64++; }
     double R=ref64(A,B,C), X=fp_fma64(A,B,C), W=fma_sw64_(A,B,C);

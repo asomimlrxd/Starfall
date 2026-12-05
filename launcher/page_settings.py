@@ -4,7 +4,7 @@
 import re
 
 from . import dialogs, graphics, navigation
-from .core import (BUTTON_LAYOUTS, DEFAULT_SETTINGS, FOV_CHOICES, FPS_COUNTER_CORNERS, GYRO_BUTTONS, GYRO_BUTTON_MODES, GYRO_MODES, GYRO_SENSITIVITIES,
+from .core import (UPDATE_REPOSITORY, BUTTON_LAYOUTS, DEFAULT_SETTINGS, FOV_CHOICES, FPS_COUNTER_CORNERS, GYRO_BUTTONS, GYRO_BUTTON_MODES, GYRO_MODES, GYRO_SENSITIVITIES,
                    LOG, WINDOWS, LauncherError, gamepad_inventory, gpu_writeback_mode, graphics_settings)
 from .look import native_size
 from .neo import motion_allowed
@@ -261,12 +261,13 @@ class GeneralPage(SettingsPage):
         rows.choice("Controller in the launcher", tuple(navigation.MODES), lambda: app.profiles.data.get("pad_navigation", "auto"),
                     lambda mode: app.profiles.update(pad_navigation=mode),
                     "A controller drives the launcher: the directions choose, A takes, B goes back, the shoulders change the tab, Start plays.\n\n"
-                    "Automatic is on, but not on the Steam Deck's desktop, where Steam already turns its controls into keys and a mouse.",
+                    "Automatic is on.",
                     show=navigation.MODES.get, default=("auto",))
-        rows.group("Updates")
-        rows.switch("Check for updates at start", lambda: bool(app.profiles.data.get("update_check", True)),
-                    lambda v: app.profiles.update(update_check=v),
-                    "One request to GitHub when the launcher starts. Nothing is downloaded until you accept it.", default=(True,))
+        if UPDATE_REPOSITORY:   # no update repository in this build: nothing to check
+            rows.group("Updates")
+            rows.switch("Check for updates at start", lambda: bool(app.profiles.data.get("update_check", True)),
+                        lambda v: app.profiles.update(update_check=v),
+                        "One request to GitHub when the launcher starts. Nothing is downloaded until you accept it.", default=(True,))
         rows.group("Problem reports")
         rows.entry("GitHub issues page", lambda: app.profiles.data.get("issues", ""), self.set_issues,
                    "Where TOOLS' GitHub issues goes. Reports are never sent by the launcher.")

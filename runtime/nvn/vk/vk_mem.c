@@ -189,8 +189,11 @@ void vkm_committed(int owner, uint64_t value) {
     ReleaseSRWLockExclusive(&g_st.lk);
 }
 int vks_owner(void);
+int vks_slot_now(void);
+static int (*g_job_thread)(void);   // vk_replay.c: a slice worker's number (1..), 0 on any other thread (vkm_set_jobs, below)
 void *vkm_staging(VkDeviceSize n, VkDeviceSize align, VkBuffer *buf, VkDeviceSize *off) {
     int owner = vks_owner();
+    if (owner < 0 && g_job_thread && g_job_thread()) owner = vks_slot_now();   // a slice worker's copies belong to the submission being recorded (its jobs end before it is committed)
     if (owner < 0) { VKRED("staging asked for outside a submission"); return NULL; }
     if (!align) align = 16;
     n = (n + 15) & ~(VkDeviceSize)15;
@@ -469,8 +472,46 @@ static int group_clean(pool_t_ *p, uint64_t g0) {
     return !nvn_dirty_since_span(p->span, (const void *)(p->base + g0 * PAGE), 64 * PAGE, lo);
 }
 
+// A page with a GPU write in flight that the CPU wrote since its copy: pool_sync sends the CPU's words (pending_merge)
+static inline int page_stale_pending(pool_t_ *p, uint64_t pg) {
+    return atomic_load(&p->gpu_pending[pg]) && (p->hot[pg] ? p->hot_at[pg] != atomic_load(&g_sub_epoch) : p->span && p->up[pg] && nvn_dirty_since_span(p->span, (const void *)(p->base + pg * PAGE), PAGE, p->up[pg]));
+}
+
+// ---------- Slice workers' syncs ----------
+// A slice worker (vk_replay.c) syncs the pages its draws read itself: stamps, protections and the copy into staging happen under g_sync_lk, and the copies into the
+// device buffers wait in a list for the replay thread, the only one that records into the upload buffer (the deferred recorder's ring has one producer). The replay
+// thread records the list before any copy of its own and at each join, so the upload buffer holds every copy in the order its staging was taken. Before it records
+// a GPU write (gpu_pending), the replay thread waits for the workers: a draw before that write must not see its page as in flight
+static SRWLOCK g_sync_lk = SRWLOCK_INIT;
+typedef struct { VkBuffer src, dst; VkBufferCopy r; } pcopy_t;   // src VK_NULL_HANDLE: a zero fill of r.size bytes at r.dstOffset
+static pcopy_t *g_pc; static size_t g_npc, g_cpc;
+static void (*g_quiesce)(void);
+void vkm_set_jobs(int (*job_thread)(void), void (*quiesce)(void)) { g_job_thread = job_thread; g_quiesce = quiesce; }
+static void pc_put(VkBuffer src, VkBuffer dst, VkBufferCopy r) {   // (g_sync_lk held)
+    if (g_npc == g_cpc) { size_t c = g_cpc ? 2 * g_cpc : 4096; pcopy_t *n = realloc(g_pc, c * sizeof *n); if (!n) abort(); g_pc = n; g_cpc = c; }
+    g_pc[g_npc++] = (pcopy_t){src, dst, r};
+}
+static void pc_record(VkCommandBuffer cb) {   // the list into cb, in order (g_sync_lk held)
+    VkBufferCopy r[256];
+    for (size_t i = 0; i < g_npc; ) {
+        if (!g_pc[i].src) { vkCmdFillBuffer(cb, g_pc[i].dst, g_pc[i].r.dstOffset, g_pc[i].r.size, 0); i++; continue; }
+        VkBuffer s = g_pc[i].src, d = g_pc[i].dst; uint32_t n = 0;
+        while (i < g_npc && n < 256 && g_pc[i].src == s && g_pc[i].dst == d) r[n++] = g_pc[i++].r;
+        vkCmdCopyBuffer(cb, s, d, n, r);
+    }
+    g_npc = 0;
+}
+void vkm_flush_jobs(void) {   // the replay thread, its workers done (vk_replay.c jobs_join): their copies into the upload buffer
+    if (!g_npc) return;
+    VkCommandBuffer cb = vks_upload_cb(); if (!cb) { VKRED("slice workers' memory copies with no submission to record them into"); return; }
+    AcquireSRWLockExclusive(&g_sync_lk); pc_record(cb); ReleaseSRWLockExclusive(&g_sync_lk);
+}
+
 typedef struct { VkBufferCopy r[256]; int n; VkBuffer src, dst; } copy_batch;
-static void batch_flush(copy_batch *b, VkCommandBuffer cb) { if (b->n) vkCmdCopyBuffer(cb, b->src, b->dst, (uint32_t)b->n, b->r); b->n = 0; }
+static void batch_flush(copy_batch *b, VkCommandBuffer cb) {
+    if (b->n && !cb) for (int i = 0; i < b->n; i++) pc_put(b->src, b->dst, b->r[i]);   // a slice worker's: to the list
+    else if (b->n) vkCmdCopyBuffer(cb, b->src, b->dst, (uint32_t)b->n, b->r);
+    b->n = 0; }
 // [off, off+n) of the pool from src at so: one copy per window it crosses (windows that overlap share their memory, so one of them is enough)
 static void batch_put(copy_batch *b, pool_t_ *p, VkCommandBuffer cb, VkBuffer src, VkDeviceSize so, uint64_t off, uint64_t n) {
     while (n) {
@@ -481,12 +522,24 @@ static void batch_put(copy_batch *b, pool_t_ *p, VkCommandBuffer cb, VkBuffer sr
     }
 }
 static void pool_fill_zero(pool_t_ *p, VkCommandBuffer cb, uint64_t off, uint64_t n) {
-    while (n) { int k = win_of(p, off); uint64_t end = p->win_lo[k] + p->win_n[k], m = off + n <= end ? n : end - off; vkCmdFillBuffer(cb, p->buf[k], off - p->win_lo[k], m, 0); off += m; n -= m; }
+    while (n) { int k = win_of(p, off); uint64_t end = p->win_lo[k] + p->win_n[k], m = off + n <= end ? n : end - off;
+        if (cb) vkCmdFillBuffer(cb, p->buf[k], off - p->win_lo[k], m, 0); else pc_put(VK_NULL_HANDLE, p->buf[k], (VkBufferCopy){0, off - p->win_lo[k], m});
+        off += m; n -= m; }
 }
 
 // Copies the pages among [p0, p1) of pool p whose device copy is behind into cb, until budget bytes; *stop_at (optional) is where it stopped.
 // Order per run (nxnative's): take the stamp, write-protect, then read guest memory: a write after the protection faults and is seen at the next check
+static uint64_t pool_sync_(pool_t_ *p, uint64_t p0, uint64_t p1, VkCommandBuffer cb, uint64_t budget, uint64_t *stop_at);
+// cb VK_NULL_HANDLE: a slice worker's sync, its copies to the list
 static uint64_t pool_sync(pool_t_ *p, uint64_t p0, uint64_t p1, VkCommandBuffer cb, uint64_t budget, uint64_t *stop_at) {
+    if (!g_job_thread) return pool_sync_(p, p0, p1, cb, budget, stop_at);
+    AcquireSRWLockExclusive(&g_sync_lk);
+    if (cb && g_npc) pc_record(cb);   // the workers' earlier copies first
+    uint64_t n = pool_sync_(p, p0, p1, cb, budget, stop_at);
+    ReleaseSRWLockExclusive(&g_sync_lk);
+    return n;
+}
+static uint64_t pool_sync_(pool_t_ *p, uint64_t p0, uint64_t p1, VkCommandBuffer cb, uint64_t budget, uint64_t *stop_at) {
     if (!p->span) p->span = nvn_dirty_span((const void *)p->lo, p->hi - p->lo);
     if (p1 > p->npages) p1 = p->npages;
     copy_batch b; b.n = 0; b.src = b.dst = VK_NULL_HANDLE;
@@ -494,7 +547,7 @@ static uint64_t pool_sync(pool_t_ *p, uint64_t p0, uint64_t p1, VkCommandBuffer 
     while (pg < p1 && queued < budget) {
         if (!(pg & 63) && pg + 64 <= p1 && group_clean(p, pg)) { pg += 64; continue; }
         if (!page_needs(p, pg)) {
-            if (atomic_load(&p->gpu_pending[pg]) && (p->hot[pg] ? p->hot_at[pg] != atomic_load(&g_sub_epoch) : p->span && p->up[pg] && nvn_dirty_since_span(p->span, (const void *)(p->base + pg * PAGE), PAGE, p->up[pg]))) {
+            if (page_stale_pending(p, pg)) {
                 atomic_fetch_add(&s_wb_stale, 1);
                 uint32_t *shadow = shadow_page(p, pg);
                 if (shadow && vkc_int("pending_merge", 1)) {   // the words the CPU changed go to the device, the GPU's stay (Eden's OnCachedWrite, by comparison instead of a trap)
@@ -580,6 +633,32 @@ int vkm_use(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     if (!g_use_ph) return vkm_use_(addr, len, buf, off);
     uint64_t t0 = __builtin_ia32_rdtsc(); int r = vkm_use_(addr, len, buf, off); if (vks_owner() >= 0) s_use_cyc += __builtin_ia32_rdtsc() - t0; return r;
 }
+// A slice worker's use: its own table of ranges it looked up (pool, buffer, offset while the pool list stays), and its own sync of their pages
+typedef struct { uint64_t addr, len, gen; uint32_t ep, pgen; VkBuffer buf; VkDeviceSize off; pool_t_ *pool; } wseen_t;
+static wseen_t g_wseen[16][4096];
+static int worker_use(int wk, unsigned h, uint64_t addr, uint64_t len, uint32_t pgen, VkBuffer *buf, VkDeviceSize *off) {
+    wseen_t *w = &g_wseen[wk][h & 4095];
+    uint32_t ep = atomic_load(&g_sub_epoch); uint64_t now = nvn_dirty_now();
+    if (w->addr != addr || w->len != len || w->pgen != pgen || !w->pool) {
+        VkBuffer b_; VkDeviceSize o_;
+        AcquireSRWLockShared(&g_lk);
+        pool_t_ *p = pool_find((uintptr_t)addr, len ? len : 1);
+        int ok = p && pool_window(p, addr, len, &b_, &o_);
+        ReleaseSRWLockShared(&g_lk);
+        if (!ok) return 0;
+        *w = (wseen_t){.addr = addr, .len = len, .pgen = pgen, .buf = b_, .off = o_, .pool = p};
+    } else if (w->ep == ep && w->gen == now) { if (buf) *buf = w->buf; if (off) *off = w->off; return 1; }   // nothing written anywhere since its last look
+    pool_t_ *p = w->pool;
+    uint64_t p0 = (addr - p->base) / PAGE, p1 = (addr + (len ? len : 1) - p->base + PAGE - 1) / PAGE;
+    if (p1 > p->npages) p1 = p->npages;
+    for (uint64_t pg = p0; pg < p1; pg++) {
+        if (!(pg & 63) && pg + 64 <= p1 && group_clean(p, pg)) { pg += 63; continue; }
+        if (page_needs(p, pg) || page_stale_pending(p, pg)) { atomic_fetch_add(&s_sync, 1); pool_sync(p, p0, p1, VK_NULL_HANDLE, UINT64_MAX, NULL); now = nvn_dirty_now(); break; }
+    }
+    w->ep = ep; w->gen = now;
+    if (buf) *buf = w->buf; if (off) *off = w->off;
+    return 1;
+}
 static int vkm_use_(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     if (g_use_fast < 0) {
         g_use_fast = vkc_int("use_fast", 1);
@@ -594,6 +673,8 @@ static int vkm_use_(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *of
     uint64_t seq = vks_recording_seq_here();
     int recording = seq != 0;
     uint32_t pgen = atomic_load_explicit(&g_pool_gen, memory_order_acquire);
+    int wk = !recording && g_job_thread ? g_job_thread() : 0;
+    if (wk > 0 && wk < 16) return worker_use(wk, h, addr, len, pgen, buf, off);
     if (recording && g_use_fast && g_seen_on && g_seen[h].addr == addr && g_seen[h].len == len && g_seen[h].pgen == pgen && g_seen[h].buf) {
         uint64_t now = nvn_dirty_now(); uint32_t ep = atomic_load(&g_sub_epoch);
         // the same range synced before: still current if nothing was written anywhere since (in this submission), or if none of its own pages needs a copy: page_needs
@@ -677,6 +758,7 @@ uint64_t vkm_sync_all(void) {
 // GPU writes in flight over [a, a+len): +1 when recorded, -1 when their bytes have reached guest memory. The pages are copied again from guest memory after
 // that (the write back stamps them), which also brings in anything the CPU wrote beside the GPU's bytes
 static void gpu_pending(uint64_t a, uint64_t len, int d) {
+    if (d > 0 && g_quiesce) g_quiesce();   // (before g_lk: a worker may need it to finish)
     AcquireSRWLockShared(&g_lk);
     pool_t_ *p = pool_find((uintptr_t)a, len);
     if (p && len) {
@@ -831,20 +913,26 @@ static int wd_land(wb_t *w) {
         atomic_fetch_add(&s_wd_checked, 1); atomic_fetch_add(&s_wd_bad, bad);
         if (bad) { static int said; if (said++ < 10) VKRED("wb_gpu check: %llu blocks differ from the CPU's comparison (range %#llx, %llu bytes)", (unsigned long long)bad, (unsigned long long)w->addr, (unsigned long long)w->len); }
     }
+    const uint32_t *r0 = r;
     for (uint32_t k = 0; k < n; k++, r += 68) {
         uint64_t blk = r[0], m = (uint64_t)r[2] << 32 | r[1]; const uint32_t *a = r + 4;
         if (!m || blk >= w->nblk) continue;
         uint64_t i0 = 64 * blk + (uint64_t)__builtin_ctzll(m), i1 = 64 * blk + 64 - (uint64_t)__builtin_clzll(m);
         dm_guest_write_prepare(g + i0, (size_t)(i1 - i0) * 4);
         for (uint64_t mm = m; mm; mm &= mm - 1) { int j = __builtin_ctzll(mm); g[64 * blk + j] = a[j]; changed++; }
-        AcquireSRWLockShared(&g_lk);
-        { pool_t_ *p = pool_find((uintptr_t)w->addr, w->len);
-          if (p) { uint64_t cpg = UINT64_MAX; uint32_t *sp = NULL;
+    }
+    // the page shadows after guest memory, under one lock and one pool lookup for the whole range (Starfall: per block they were ~8,500 locks and
+    // lookups a frame on the completion thread). Until then a word differs from its shadow, which pool_sync takes for a CPU write of the GPU's own value
+    AcquireSRWLockShared(&g_lk);
+    { pool_t_ *p = pool_find((uintptr_t)w->addr, w->len);
+      if (p) { uint64_t cpg = UINT64_MAX; uint32_t *sp = NULL; r = r0;
+          for (uint32_t k = 0; k < n; k++, r += 68) {
+              uint64_t blk = r[0], m = (uint64_t)r[2] << 32 | r[1]; const uint32_t *a = r + 4;
+              if (!m || blk >= w->nblk) continue;
               for (uint64_t mm = m; mm; mm &= mm - 1) { int j = __builtin_ctzll(mm); uint64_t off = w->addr + 4 * (64 * blk + j) - p->base;
                   if (off / PAGE != cpg) { cpg = off / PAGE; sp = shadow_page(p, cpg); }
-                  if (sp) sp[(off % PAGE) / 4] = a[j]; } } }
-        ReleaseSRWLockShared(&g_lk);
-    }
+                  if (sp) sp[(off % PAGE) / 4] = a[j]; } } } }
+    ReleaseSRWLockShared(&g_lk);
     atomic_fetch_add(&s_wb_words, changed); atomic_fetch_add(&s_wd_ranges, 1); atomic_fetch_add(&s_wd_blocks, n);
     return 1;
 }

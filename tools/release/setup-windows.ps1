@@ -72,11 +72,13 @@ $runtime = Join-Path $repo 'bin\runtime_win64_win32.exe'
 Push-Location $repo
 try {
   $compiler = Join-Path $gbin 'x86_64-w64-mingw32-gcc.exe'
+  $opt = '2'
   if ($Clang) {
     $zig = Join-Path $repo 'tools\linux-cross\zig-x86_64-windows-0.15.2\zig.exe'
     if (-not (Test-Path -LiteralPath $zig)) { & $py -B -I (Join-Path $repo 'tools\linux-cross\fetch_zig.py'); Check 'fetch_zig.py (Clang)' }
     $compiler = $zig
-    Write-Host "  game code compiler: Clang ($zig)"
+    $opt = '1'   # Starfall: Clang -O1 compiles about 4x faster than GCC -O2, same frame rate in game
+    Write-Host "  game code compiler: Clang -O1 ($zig)"
   }
   & $py -B switchrecomp.py --check-runtime $runtime
   if ($Rebuild -or $RebuildRuntime -or $LASTEXITCODE) {
@@ -95,7 +97,10 @@ try {
     }
   }
   $compileArgs = @($GameData, '-o', 'Orbitals', '--outdir', $game, '--runtime', $runtime, '--cc', $compiler,
-                   '--target', 'win64', '--backend', 'win32', '-O', '2', '--jobs', $Jobs)
+                   '--target', 'win64', '--backend', 'win32', '-O', $opt, '--jobs', $Jobs,
+                   '--native')   # Starfall: compiled on the PC that plays it; FMA/AVX in place of run-time checks (game audio +20%)
+  # shortcut: --native turns the object cache off (objects depend on this CPU), so a code update recompiles everything;
+  # key the cache by the resolved CPU features if rebuild time matters
   & $py -B switchrecomp.py @compileArgs --check-module
   $reuseCode = -not ($Rebuild -or $RebuildCode -or $LASTEXITCODE)
   if (-not $reuseCode) {

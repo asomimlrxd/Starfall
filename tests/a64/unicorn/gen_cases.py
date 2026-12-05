@@ -1,8 +1,8 @@
 # SwitchRecomp - Copyright 2026 MZ Labs
 # Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
 # Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen.
-"""Random AArch64 words run on Unicorn (qemu's CPU), and through a64.py's C: python gen_cases.py ROOT OUTDIR SEED COUNT [simd|int] [FPCR]
-simd: op0 x111 (scalar FP and AdvSIMD), int: op0 x101 (data processing, register). Writes OUTDIR/gen.c: the C of every case, the inputs and what the CPU left."""
+"""Random AArch64 words run on Unicorn (qemu's CPU), and through a64.py's C: python gen_cases.py ROOT OUTDIR SEED COUNT [simd|int|mem|perm|shift|vfp] [FPCR]
+simd: op0 x111 (scalar FP and AdvSIMD), int: op0 x101 (data processing, register), perm: UZP/TRN/ZIP, shift: vector shift by immediate, vfp: vector FP three-same, by element, DUP, compares with 0 and conversions to integer. Writes OUTDIR/gen.c: the C of every case, the inputs and what the CPU left."""
 import sys, random, struct, importlib.util
 from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_MODE_ARM
 from unicorn.arm64_const import *
@@ -40,6 +40,17 @@ def rand_word():
         w = rng.getrandbits(32)
         if group == 'simd':
             if (w >> 25) & 7 == 7: return w
+        elif group == 'perm':
+            return (w & ~0xBF208C00) | 0x0E000800   # UZP/TRN/ZIP only
+        elif group == 'shift':                   # vector shift by immediate: SHL USHR SSHR USRA SSRA (+ rounding, SLI)
+            w = (w & ~0x9F80FC00) | 0x0F000400 | (rng.choice([0, 2, 4, 6, 8, 0x0A]) << 11)
+            if (w >> 19) & 15: return w
+        elif group == 'vfp':                     # vector FP three-same, FMLA/FMLS/FMUL by element, DUP (element, general)
+            k = rng.randrange(4)
+            if k == 3: return (w & ~0x9F3FFC00) | 0x0E200800 | (rng.choice([0x0C, 0x0D, 0x0E, 0x1B, 0x1C]) << 12)   # FCMxx #0, FCVT{Z,A}S
+            if k == 0: return (w & ~0x9F20FC00) | 0x0E200400 | (rng.choice([0x19, 0x1A, 0x1B, 0x1C, 0x1F]) << 11)
+            if k == 1: return (w & ~0x9F80F400) | 0x0F800000 | (rng.choice([1, 5, 9]) << 12)
+            return (w & ~0xBFE0FC00) | 0x0E000400 | (rng.randrange(2) << 11)
         elif group == 'mem':
             if (w >> 25) & 5 == 4 and not ((w >> 27) & 7 == 3 and (w >> 24) & 3 == 0):   # loads and stores, no literal loads
                 w = (w & ~(0x1F << 5)) | (rng.randrange(16) << 5)                       # base register x0..x15

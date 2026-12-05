@@ -223,7 +223,7 @@ static void pc_paint(void){
   if(pc_display.deadline){ pc_paint_confirmation(); XFlush(dpy); return; }
   if(pc_choice>=0){ pc_paint_choices(); XFlush(dpy); return; }
   XSetForeground(dpy,pc_gc,0x8be4c1);
-  XDrawString(dpy,pc_window,pc_gc,14,pc_row_y(0)-5,"PC settings",11);
+  XDrawString(dpy,pc_window,pc_gc,14,pc_row_y(0)-5,"Starfall",8);
   for(int i=0;i<PC_ROWS;i++){
     int height=pc_row_y(i+1)-pc_row_y(i), y=pc_row_y(i), middle=y+height/2+4;
     XSetForeground(dpy,pc_gc,i==pc_row?0x293b44:0x1d2834);
@@ -243,7 +243,7 @@ static void pc_paint(void){
     }
   }
   XSetForeground(dpy,pc_gc,0xa8b9c2);
-  static const char keys[]="Enter / South opens a list   Esc / East closes settings";
+  static const char keys[]="Enter / South opens a list   Esc / East closes   Q quits";
   static const char restart[]="TV resolution changes last for this session.";
   XDrawString(dpy,pc_window,pc_gc,14,pc_row_y(PC_ROWS)+14,keys,sizeof keys-1);
   XDrawString(dpy,pc_window,pc_gc,14,pc_row_y(PC_ROWS+1)+14,restart,sizeof restart-1);
@@ -389,6 +389,7 @@ static void pc_key(KeySym key){
     return;
   }
   if(key==XK_Escape || key==XK_F10){ pc_toggle(); return; }
+  if(key==XK_q){ LOG("settings panel: quit\n"); pc_toggle(); g_quit=1; return; }
   if(key==XK_Left) pc_change(-1);
   else if(key==XK_Right) pc_change(1);
   else if(key==XK_Return || key==XK_KP_Enter){

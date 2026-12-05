@@ -15,9 +15,9 @@ from tkinter import font
 
 from .look import px
 
-BG = "#07060f"
-NEON = ("#3ee8ff", "#ff3ea5", "#ffb13d", "#8f6bff")
-SCROLL = ("      LIFTOFF  //  ORBITALS PC RECOMP  //  NATIVE PC PORT BY STATIC RECOMPILATION  //  BUILT ON SWITCHRECOMP BY MZ LABS  //  "
+BG = "#06121e"
+NEON = ("#6cb4ee", "#e0383a", "#f28a3a", "#417878")   # Orbitals' sky blue, red, neon orange, nebula teal
+SCROLL = ("      STARFALL  //  ORBITALS ON PC  //  NATIVE PC PORT BY STATIC RECOMPILATION  //  BUILT ON SWITCHRECOMP BY MZ LABS  //  "
           "YOUR OWN COPY, RECOMPILED ON YOUR OWN MACHINE  //  NVN2 TO VULKAN, SHADERS TO SPIR-V  //  "
           "GREETINGS TO EVERY PLAYER TESTING THIS PREVIEW  //  GRAB A FRIEND AND A SECOND CONTROLLER  //  ")
 FRAME_MS = 33
@@ -91,7 +91,7 @@ class DemoScreen(tk.Canvas):
         self.w, self.h = w, h
         getattr(self, "_layout_" + self.style)(w, h)
         title_y = h * 0.12 if self.style != "stars" else h * 0.17
-        self.title_shadow = self.create_text(w / 2 + px(3), title_y + px(3), text=self.title, font=self.f_title, fill="#2a0c3a")
+        self.title_shadow = self.create_text(w / 2 + px(3), title_y + px(3), text=self.title, font=self.f_title, fill="#91222d")
         self.title_item = self.create_text(w / 2, title_y, text=self.title, font=self.f_title, fill=NEON[0])
         # sine scroller: one text item per visible character
         self.char_w = font.Font(font=self.f_scroll).measure("M")
@@ -102,9 +102,9 @@ class DemoScreen(tk.Canvas):
         self.create_rectangle(0, self.bar_y - px(14), w, h, fill=BG, outline="")
         self.create_rectangle(self.bar_x - 4, self.bar_y - 4, self.bar_x + bar_w + 4, self.bar_y + px(18) + 4, outline=NEON[0], width=1)
         self.segs = [self.create_rectangle(self.bar_x + i * self.seg_w + 1, self.bar_y, self.bar_x + (i + 1) * self.seg_w - 2, self.bar_y + px(18),
-                                           fill="#141226", outline="") for i in range(self.seg_n)]
-        self.pct_item = self.create_text(w / 2, self.bar_y + px(40), text="", font=self.f_text, fill="#e8e6ff")
-        self.detail_item = self.create_text(w / 2, self.bar_y + px(60), text="", font=self.f_text, fill="#8e8aa8", width=w - px(40))
+                                           fill="#0f2433", outline="") for i in range(self.seg_n)]
+        self.pct_item = self.create_text(w / 2, self.bar_y + px(40), text="", font=self.f_text, fill="#f3e7dd")
+        self.detail_item = self.create_text(w / 2, self.bar_y + px(60), text="", font=self.f_text, fill="#93a9b0", width=w - px(40))
         for y in range(0, h, 3):   # scanlines
             self.create_line(0, y, w, y, fill="#000000", stipple="gray25")
         self.items_ready = True
@@ -142,7 +142,7 @@ class DemoScreen(tk.Canvas):
         self.cells = [[self.create_rectangle(c * self.cell_w, self.plasma_top + r * self.cell_h, (c + 1) * self.cell_w + 1,
                                              self.plasma_top + (r + 1) * self.cell_h + 1, fill=BG, outline="")
                        for c in range(self.cols)] for r in range(self.rows)]
-        stops = ("#120634", NEON[3], NEON[1], NEON[2], NEON[0], "#120634")   # night, violet, pink, gold, cyan, back to night
+        stops = ("#06121e", NEON[3], NEON[1], NEON[2], NEON[0], "#06121e")   # night, teal, red, orange, sky, back to night
         self.palette = []
         for i in range(64):
             x = i / 64 * (len(stops) - 1); k = int(x)
@@ -179,7 +179,7 @@ class DemoScreen(tk.Canvas):
             x, y = cx + s[0] / s[2] * w * 0.35, cy + s[1] / s[2] * h * 0.35
             r = max(0.6, 2.2 * (1 - s[2]))
             self.coords(s[3], x - r, y - r, x + r, y + r)
-            self.itemconfigure(s[3], fill=_mix("#1a1840", "#ffffff", 1 - s[2]))
+            self.itemconfigure(s[3], fill=_mix("#0f2433", "#ffffff", 1 - s[2]))
         for k, rows in self.bars:   # copper bars swinging behind the title
             y0 = h * 0.17 + math.sin(t * 0.045 + k * 0.9) * h * 0.11 - 7 * 3
             for i, item in enumerate(rows):
@@ -209,7 +209,7 @@ class DemoScreen(tk.Canvas):
         for item, (i, j) in zip(self.edge_items, self.edges):
             depth = (pts[i][2] + pts[j][2]) / 2
             self.coords(item, pts[i][0], pts[i][1], pts[j][0], pts[j][1])
-            self.itemconfigure(item, fill=_mix(NEON[0], "#1b3050", (depth + 1.9) / 3.8))
+            self.itemconfigure(item, fill=_mix(NEON[0], "#14404a", (depth + 1.9) / 3.8))
 
     def _frame_shader(self):
         w, h, t = self.w, self.h, self.t
@@ -228,7 +228,7 @@ class DemoScreen(tk.Canvas):
             s = 2.2 + 3.4 * (1 - (z + 1) / 2)
             px, py = cx + x * rad, cy + y * rad
             self.coords(item, px - s, py - s, px + s, py + s)
-            self.itemconfigure(item, fill=_mix("#3a1868", "#ffffff", 0.3 + 0.7 * light) if z < 0.2 else "#1c0f38")
+            self.itemconfigure(item, fill=_mix("#14404a", "#ffffff", 0.3 + 0.7 * light) if z < 0.2 else "#0b1d2c")
 
     def _frame_common(self):
         w, h, t = self.w, self.h, self.t
@@ -246,6 +246,6 @@ class DemoScreen(tk.Canvas):
         for i, seg in enumerate(self.segs):
             on = i < lit
             glow = on and (i == lit - 1) and (t // 8) % 2
-            self.itemconfigure(seg, fill=("#ffffff" if glow else _mix(NEON[0], NEON[1], i / self.seg_n)) if on else "#141226")
+            self.itemconfigure(seg, fill=("#ffffff" if glow else _mix(NEON[0], NEON[1], i / self.seg_n)) if on else "#0f2433")
         self.itemconfigure(self.pct_item, text=f"{self.step}   {self.fraction * 100:5.1f} %" if self.step else f"{self.fraction * 100:5.1f} %")
         self.itemconfigure(self.detail_item, text=self.detail)

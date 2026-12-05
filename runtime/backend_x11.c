@@ -3,7 +3,7 @@
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
 /* X11 backend (Wayland desktops run it through XWayland), with Vulkan NVN or GLX 4.3.
    Controllers come from SDL2, loaded at run time. F1 help F3 screenshot F4 fps limit F5
-   trace F8 full res screenshot F11/Alt+Enter fullscreen Esc quit. the Xvfb tests run on this too (screenshots,
+   trace F8 full res screenshot F11/Alt+Enter fullscreen Esc menu. the Xvfb tests run on this too (screenshots,
    scripted input) */
 #include "rt.h"
 #include "desktop_input.h"
@@ -176,7 +176,7 @@ static const char* HELP=
   "F2 = toggle mouse camera (left click = ZR, right click = ZL)\n"
   "F1 = this help   F3 = screenshot   F4 = FPS limit 60 / unlimited   F5 = diagnostic dump (trace)\n"
   "F8 = instant full-resolution screenshot (PNG in the captures folder)\n"
-  "F11 / Alt+Enter = fullscreen   Esc = quit";
+  "F11 / Alt+Enter = fullscreen   Esc = menu (Q there quits)";
 
 /* the screen stays on while the game runs: a player with only a gamepad (the Steam Deck's controls in desktop mode) gives the desktop no
    keyboard or mouse activity, KDE / GNOME turn the screen off after a few minutes and FIFO presents then wait for it (the game froze at
@@ -207,7 +207,7 @@ static void screensaver_inhibit(void){
 }
 
 void video_init(const char* title){
-  snprintf(g_title,sizeof g_title,"%s  (F10 settings / F1 help)",title);   /* the SwitchRecomp credit stays on the startup screen and in README.md (NOTICE.txt) */
+  snprintf(g_title,sizeof g_title,"Starfall - %s  (Esc menu / F1 help)",title);   /* the SwitchRecomp credit stays on the startup screen and in README.md (NOTICE.txt) */
   XInitThreads();
   /* let mesa run its own glthread so the driver work isn't on our GPU thread (deck, AMD/intel on linux) */
   if(!getenv("SWR_NO_GLTHREAD")) setenv("mesa_glthread","true",0);
@@ -319,7 +319,7 @@ static void key_down(XKeyEvent* e){
   if(pc_window){ if(once) pc_key(k); return; }
   if(k==XK_Return && (e->state&Mod1Mask)){ if(once) set_fullscreen(!g_fullscreen); return; }
   switch(k){
-    case XK_Escape: g_quit=1; return;
+    case XK_Escape: if(once) pc_toggle(); return;
     case XK_F10: if(once) pc_toggle(); return;
     case XK_F11: if(once) set_fullscreen(!g_fullscreen); return;
     case XK_F1: if(once){ LOG("%s\n",HELP); plat_message(HELP,0,0); } return;

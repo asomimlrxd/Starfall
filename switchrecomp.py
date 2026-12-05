@@ -22,7 +22,7 @@ Output (next to the executable):
 LEGAL: does not include or download games, keys or firmware. Use your own copy.
 """
 import argparse, os, sys, shlex, shutil, subprocess, time, hashlib, filecmp, re, struct, tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -205,6 +205,9 @@ def module_cflags(cc, opt, target_win, extra_flags=()):
              '-fno-semantic-interposition']
     if not target_win:
         flags += ['-fPIC', '-fvisibility=hidden']
+    if is_zig(cc):
+        # zig cc turns -O1 into -O2 and adds CodeView debug info; -Xclang passes the level to clang itself
+        flags += ['-g0', '-Xclang', '-O' + opt]
     return flags + list(extra_flags)
 
 
@@ -428,13 +431,17 @@ def compile_all(files, cc, opt, outdir, target_win, jobs, say, extra_flags=(), *
         finally:
             Path(tmp).unlink(missing_ok=True)
 
-    objs, hits = [], 0
+    # the largest files first, so a long one does not run alone at the end; the objects keep the files' order (link order)
+    objs, hits = [None] * len(files), 0
+    order = sorted(range(len(files)), key=lambda i: -os.path.getsize(files[i]))
     with ThreadPoolExecutor(max_workers=jobs) as ex:
-        for n, (obj, err, reused) in enumerate(ex.map(one, files), 1):
+        pending = {ex.submit(one, files[i]): i for i in order}
+        for n, fut in enumerate(as_completed(pending), 1):
+            obj, err, reused = fut.result()
             if err:
                 ex.shutdown(cancel_futures=True)
                 raise SystemExit('Compilation failed:\n' + err[-4000:])
-            objs.append(obj)
+            objs[pending[fut]] = obj
             hits += reused
             if n % 10 == 0 or n == len(files):
                 say('  compiled %d/%d (%.0fs, %d reused)' % (n, len(files), time.time() - t0, hits))

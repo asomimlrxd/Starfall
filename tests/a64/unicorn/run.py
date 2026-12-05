@@ -3,7 +3,7 @@
 # Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen.
 """a64.py's C and the helpers of runtime/cpu_helpers.c against qemu's AArch64 (the Unicorn engine), random instructions, no ARM machine needed.
     pip install unicorn
-    python tests/a64/unicorn/run.py [--cc gcc] [--seeds 10] [--count 3000] [--group simd|int] [--fpcr 0x01000000]
+    python tests/a64/unicorn/run.py [--cc gcc] [--seeds 10] [--count 3000] [--group simd|int|mem|perm|shift|vfp] [--fpcr 0x01000000]
 --fpcr: FZ is bit 24, DN bit 25, the rounding mode 23:22. A mismatch where every differing lane is a NaN on both sides is counted apart: the
 sign and payload of a NaN that x86 makes (the default NaN of an invalid scalar FADD/FSUB/FMUL/FDIV is negative there) are known and left alone.
 Exit code 1 for any other difference. Known, left alone: FRECPS computed in a double rounds twice now and then (1 ulp), and a result that

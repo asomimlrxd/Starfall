@@ -2,7 +2,7 @@
    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
 /* win32 backend: window, WGL, keyboard, XInput.
-   F1 help  F3 screenshot  F4 fps limit  F10 PC settings  F11 fullscreen  Esc quit */
+   F1 help  F3 screenshot  F4 fps limit  F10 PC settings  F11 fullscreen  Esc menu (settings, credits, quit) */
 #include "rt.h"
 #include "audio.h"
 #include "gamepad_win32.h"
@@ -158,7 +158,7 @@ static const char* const cw_keys[][2]={
   {"L  R  ZL  ZR","Q  E  1  3"}, {"+  -","Enter  Backspace"}, {"Controller","SDL3 or XInput gamepads"}};
 static const char* const cw_fkeys[][2]={
   {"F1","This page"}, {"F3","Screenshot"}, {"F4","FPS limit on/off"}, {"F5","Diagnostic trace"},
-  {"F7","Record video"}, {"F8","Full resolution capture"}, {"F11","Fullscreen"}, {"Esc","Quit the game"}};
+  {"F7","Record video"}, {"F8","Full resolution capture"}, {"F11","Fullscreen"}, {"Esc","Menu: settings, credits, quit"}};
 static int cw_sel;
 static HFONT cw_font(int px, int weight){ return CreateFontA(-px,0,0,0,weight,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI"); }
 static void cw_value(int i, char* o, size_t n){
@@ -314,7 +314,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
     if((l&(1<<30)) && (w==VK_ESCAPE||w==VK_F1||w==VK_F2||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F7||w==VK_F8||w==VK_F10||w==VK_F11)) return 0;
     if(settings_window){ settings_key(w); return 0; }
     if(w==VK_F10){ settings_toggle(); return 0; }
-    if(w==VK_ESCAPE){ g_quit=1; return 0; }
+    if(w==VK_ESCAPE){ settings_toggle(); return 0; }
     if(w==VK_F11){ set_fullscreen(!g_fullscreen); return 0; }
     if(w==VK_F1){ show_controls(); return 0; }
     if(w==VK_F2){ g_mouse_mode=!g_mouse_mode; mouse_capture(); return 0; }
@@ -404,7 +404,7 @@ static void win_thread(void* arg){ (void)arg;
   g_hwnd=CreateWindowExA(0,"SwitchRecompWnd",g_title,style,x,y,width,height,NULL,NULL,hi,NULL);
   if(!g_hwnd){ SetEvent(g_ready); return; }
   HMENU system=GetSystemMenu(g_hwnd,FALSE);
-  if(system) InsertMenuA(system,SC_CLOSE,MF_BYCOMMAND|MF_STRING,SETTINGS_MENU,"PC settings\tF10");
+  if(system) InsertMenuA(system,SC_CLOSE,MF_BYCOMMAND|MF_STRING,SETTINGS_MENU,"Menu\tEsc");
   RAWINPUTDEVICE rid={1,2,0,g_hwnd}; RegisterRawInputDevices(&rid,1,sizeof rid);
   fps_counter_apply();
   g_hdc=GetDC(g_hwnd);
@@ -427,7 +427,7 @@ static void win_thread(void* arg){ (void)arg;
 
 void video_init(const char* title){
   settings_load();
-  snprintf(g_title,sizeof g_title,"%s  (F10 settings / F1 help)",title);   /* the SwitchRecomp credit stays on the startup screen and in README.md (NOTICE.txt) */
+  snprintf(g_title,sizeof g_title,"Starfall - %s  (Esc menu / F1 help)",title);   /* the SwitchRecomp credit stays on the startup screen and in README.md (NOTICE.txt) */
   g_portrait_window=getenv("SWR_PORTRAIT_WINDOW")!=NULL;
   /* The configured client size and the Vulkan surface use physical pixels. */
   typedef BOOL (WINAPI *SetDpiContext)(DPI_AWARENESS_CONTEXT);

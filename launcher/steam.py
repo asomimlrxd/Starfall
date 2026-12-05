@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .core import LOG, REPO, WINDOWS, LauncherError, atomic_output, write_text
 
-NAME = "Orbitals PC Recomp"
+NAME = "Starfall"
 RECORD = "_orbitals-recomp.txt"
 
 
@@ -198,7 +198,7 @@ def add(images, steam=None):
     if steam_running(steam):
         raise LauncherError("Exit Steam completely before adding the shortcut, so Steam keeps your existing changes.")
     exe, arguments, folder = target()
-    icon = Path(__file__).with_name("assets") / "orbitals-icon.png"
+    icon = Path(__file__).with_name("assets") / "starfall-icon.png"
     done, problem = 0, None
     for user in users:
         if steam_running(steam):

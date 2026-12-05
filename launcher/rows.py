@@ -10,7 +10,7 @@ from . import look, paint
 from .dialogs import focused
 from .look import BG, BLUE, BLUE_D, CYAN, DISABLED, ENTRY, INK, LINE, MUTED, PANEL, PEACH, PINK_D, RAIL, RED, SELECTED, headline, label, px
 
-OFF = "#10143a"   # a row that cannot be used now
+OFF = "#0a1a28"   # a row that cannot be used now
 
 
 class Row(tk.Frame):
@@ -22,7 +22,7 @@ class Row(tk.Frame):
         self.is_enabled = enabled or (lambda: True)
         self.on, self.chosen, self.keyed, self.dressed = True, False, False, None
         self.pack(fill="x", padx=(px(26) if indent else 0, 0), pady=(0, px(4)))
-        self.back = tk.Label(self, bd=0, bg=BG, anchor="nw", padx=0, pady=0)   # its leaning bar, under everything
+        self.back = tk.Label(self, bd=0, bg=BG, anchor="nw", padx=0, pady=0)   # its plate, under everything
         self.back.place(x=0, y=0, relwidth=1, relheight=1)
         self.name = label(self, caption, font_family=look.STRONG)
         self.name.pack(side="left", padx=(px(30), 0), pady=px(9))
@@ -77,7 +77,7 @@ class Row(tk.Frame):
         self.dressed = state
         lit = self.chosen and self.keyed and self.on
         ground = INK if lit else SELECTED if self.chosen and self.on else PANEL if self.on else OFF
-        self.back.configure(image=paint.leaning(w, h, px(9), ground, px(7) if lit else 0, RED))
+        self.back.configure(image=paint.plate(w, h, px(9), ground, px(7) if lit else 0, RED))
         words = PINK_D if lit else INK if self.on else DISABLED
         for widget in self.winfo_children():
             if widget is not self.back and not isinstance(widget, (tk.Entry, tk.Menu)):
@@ -161,7 +161,7 @@ class ChoiceRow(Row):
         at = choices.index(value)
         self.value.configure(fg=BLUE_D if lit else INK if self.on else DISABLED)
         for arrow, kind, can in ((self.earlier, "before", at > 0), (self.later, "next", at < len(choices) - 1)):
-            colour = (RED if lit else CYAN) if self.on and can else ("#d9d3ea" if lit else LINE if self.on else "#1c2352")
+            colour = (RED if lit else CYAN) if self.on and can else ("#e9ddd3" if lit else LINE if self.on else "#123040")
             arrow.configure(image=paint.shape(kind, px(14), colour))
 
 

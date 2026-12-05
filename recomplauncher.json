@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Liftoff (Orbitals PC Recomp)",
-  "repo": "Dimi-Sama/OrbitalsPCRecomp",
+  "name": "Starfall (Orbitals PC)",
+  "repo": "asomimlrxd/Starfall",
   "inputs": [
     {
       "id": "game",
@@ -17,7 +17,7 @@
   "prepare": {
     "program": ["AppRun", "Orbitals-Launcher.sh", "Orbitals-Launcher.bat", "OrbitalsPCRecomp-x86_64.AppImage"],
     "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
-    "label": "Checks the installed game code. Compatible builds update in seconds. Recompilation takes about 20 to 60 minutes, or up to 90 on Steam Deck.",
+    "label": "Checks the installed game code. Compatible builds update in seconds. Recompilation takes about 20 to 60 minutes.",
     "done": [
       "{data}/games/Orbitals/.recomplauncher-build.json",
       "{data}/games/Orbitals/Orbitals_code.build.json",
@@ -28,7 +28,7 @@
         "id": "clang",
         "label": "Compile with Clang",
         "default": false,
-        "note": "Usually compiles faster. Zig is downloaded on first use. GCC is the default for new installs.",
+        "note": "Clang is already the default on Windows. Zig is downloaded on first use.",
         "args": ["--compiler=clang"]
       },
       {

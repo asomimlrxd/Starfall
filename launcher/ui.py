@@ -64,7 +64,7 @@ class Launcher:
         self.task, self.stoppable, self.pace = Task(), False, Pace()   # the running job's stop switch and time left (tasks.py)
         self.install_step = None     # of the installation that runs
         self.install_target = None
-        self.install_compiler = tk.StringVar(root, "GCC")
+        self.install_compiler = tk.StringVar(root, "Clang")
         self.setup_open = self.closing = False
         self.job_bar = self.stop_button = None
         self.job = None
@@ -80,10 +80,10 @@ class Launcher:
         scale_to(root)
         self.font, self.heading_font = theme(root)
         assets = Path(__file__).with_name("assets")
-        self.icon = tk.PhotoImage(file=str(assets / "orbitals-icon.png"))
+        self.icon = tk.PhotoImage(file=str(assets / "starfall-icon.png"))
         root.iconphoto(True, self.icon)
         desktop.dress(root, BG, INK)
-        root.title("Liftoff · Orbitals PC Recomp" + (" · Test runtime" if runtime_override else ""))
+        root.title("Starfall · Orbitals" + (" · Test runtime" if runtime_override else ""))
         root.configure(bg=BG)
         root.minsize(px(880), px(650))
         width = min(px(1160), max(px(880), root.winfo_screenwidth() - px(60)))
@@ -111,7 +111,7 @@ class Launcher:
         self.build_shell()
         self.show("Home")
         self.pump()
-        if self.profiles.data.get("update_check", True):   # on unless turned off in Settings; one request to GitHub's releases API
+        if core.UPDATE_REPOSITORY and self.profiles.data.get("update_check", True):   # on unless turned off in Settings; one request to GitHub's releases API
             threading.Thread(target=lambda: self.update_result(quiet=True), daemon=True).start()
 
     def closed(self, event):
@@ -386,12 +386,12 @@ class Launcher:
             self.page_state.set("The game code is optimized and ready to play.")
 
         compiler = dialogs.choose(self.root, "Which compiler?",
-                                  "GCC is the default. Clang (experimental) compiles the game code about 2 to 3 times faster with "
-                                  "less memory, and the game runs at the same speed. Clang is downloaded once (" + ("88" if core.WINDOWS else "54") + " MB, checked).",
-                                  ("GCC", "Clang", "Cancel"))
+                                  "Clang is the default: it compiles the game code about 4 times faster than GCC with less memory, "
+                                  "and the game runs at the same speed. Clang is downloaded once (" + ("88" if core.WINDOWS else "54") + " MB, checked).",
+                                  ("Clang", "GCC", "Cancel"))
         if compiler not in (0, 1):
             return
-        clang = compiler == 1
+        clang = compiler == 0
         self.background("Optimizing the compiled game…", lambda: code_update.apply(
             game, code_update.RECOMPILE, cpu_flags=flags, task=self.task, clang=clang,
             on_progress=lambda s, n, t: self.events.put(("progress", (s, n, t)))),
@@ -646,7 +646,7 @@ class Launcher:
         busy = bool(self.process or self.job)
         go = lambda page: (lambda: self.show(page))
         files = go("Files")
-        settings, tools = ("SETTINGS", "Graphics, controls, general", go("Graphics"), True), ("TOOLS", "Shortcuts, updates, reports, logs", go("Tools"), True)
+        settings, tools = ("SETTINGS", "Graphics, controls, general", go("Graphics"), True), ("TOOLS", "Shortcuts, reports, logs", go("Tools"), True)
         if self.game:
             menu = [("PLAY", "The game is running" if self.process else "Start the game · two players: plug in a second controller",
                      lambda: self.action(self.play), not busy), settings, ("SAVES", "Back up, import, export", go("Saves"), True),
@@ -744,7 +744,9 @@ class Launcher:
         self.setup_open = False
         self.page_state.set("Installation finished: Orbitals is ready to play.")
         if self.active_page == "Files":
-            self.show("Home")   # (its card offers to prepare the shaders)
+            self.show("Home")
+        if not shader_preparation(game, self.profiles):   # Starfall: the shaders are always prepared before the first session
+            self.prepare_shaders(confirm=False)
 
     def shader_state_text(self):
         info = shader_preparation(self.game, self.profiles) if self.game else None

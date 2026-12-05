@@ -299,7 +299,7 @@ def create_report(fields, include, profiles, game=None, run=None, *, selected_sa
     issue.extend(("## Attachments", "Attach the diagnostic ZIP after checking its contents."))
     files["issue.md"] = ("\n\n".join(issue) + "\n").encode("utf-8")
     files["README.txt"] = (
-        "Orbitals PC Recomp local report\n\n"
+        "Starfall local report\n\n"
         "Check every file before attaching this ZIP to a public issue.\n"
         "The text to paste is in issue.md. The list of files and the information "
         "that was unavailable are in manifest.json. Selected saves are binary copies.\n"

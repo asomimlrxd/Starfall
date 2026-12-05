@@ -1,24 +1,21 @@
-# Liftoff — Orbitals PC Recomp
+# Starfall — Orbitals on PC
 
-**Liftoff is a native PC port of *Orbitals* for Windows and Linux / Steam Deck, made by static recompilation.**
+**Starfall is a native PC port of *Orbitals* for Windows and Linux, made by static recompilation.**
 Co-op space adventure, split screen, controllers, the game's own rendering — running natively on Vulkan, built on your PC from your own copy.
 
-**v0.1.7** · [Getting started](#getting-started) · [Release notes](docs/RELEASE_NOTES_v0.1.7.md) · [RecompLauncher and Quiver](#recomplauncher-and-quiver) · [Public releases](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases)
-
-[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/orbitalspcrecomp)
-[![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/dimi-sama)
+**v0.1.7** · [Getting started](#getting-started) · [Release notes](docs/RELEASE_NOTES_v0.1.7.md) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
 
 [![Windows setup](https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge)](#windows)
 [![Linux setup](https://img.shields.io/badge/Linux-Setup-1A9FFF?style=for-the-badge&logo=linux&logoColor=white)](#linux)
 
-Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md).
+Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modified version (December 2026) under the same licence (AGPL v3 with `NOTICE.txt`).
 
 > [!IMPORTANT]
 > **v0.1.7 requires game update 1.0.5.** To keep playing the base game 1.0.0, use v0.1.6.
 >
 > **Upgrading from v0.1.6 or earlier requires one recompilation.** In the new kit, open **Game Files**, select your existing installation
-> if prompted, and choose **Check installed code**. Liftoff keeps your saves, profiles and compatible shader translations. A compatible
-> module from a v0.1.7 test build can qualify for **Quick update**. A full rebuild usually takes 20–60 minutes, or up to 90 minutes on Steam Deck.
+> if prompted, and choose **Check installed code**. Starfall keeps your saves, profiles and compatible shader translations. A compatible
+> module from a v0.1.7 test build can qualify for **Quick update**. A full rebuild usually takes 20–60 minutes.
 
 ![Two players in split screen outside the ship, the rainbow curtain behind the bay](docs/images/game-space-coop.jpg)
 
@@ -40,34 +37,34 @@ Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md).
   previews. The menu works in Steam Deck Desktop Mode. Gameplay supports a 70–150% field of view and a wider view at 21:9 and 32:9.
 - **Live upscaling.** Switch between Standard, Sharp and FSR 1 in F10 on Windows and Linux. FSR 1 applies when the window enlarges the game's picture.
 - **Choose GCC or Clang before setup.** GCC is the default. Clang also works on Steam Deck with the prebuilt runtime. **Optimize compiled game**
-  in Liftoff's Tools can rebuild using code paths recorded on your PC and target x86-64-v3 where supported.
+  in Starfall's Tools can rebuild using code paths recorded on your PC and target x86-64-v3 where supported.
 - **Controllers.** A silent device gives up its player slot. With the Xbox layout, A confirms and B goes back. With PlayStation, Cross confirms and Circle goes back.
   [Issue #34](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/34)
 - **RecompLauncher and Quiver.** Choose Nintendo, Xbox or PlayStation controls for a session. RecompLauncher can reuse compatible game code during setup.
   [External launcher setup](#recomplauncher-and-quiver)
-- **Installation and saves.** Liftoff previews NUP contents, accepts metadata between the contents table and the file data, and shows the real save date.
+- **Installation and saves.** Starfall previews NUP contents, accepts metadata between the contents table and the file data, and shows the real save date.
   [Release notes and credits](docs/RELEASE_NOTES_v0.1.7.md)
 
 Temporal FSR, DLSS and frame generation are planned for a future version.
 
 ## What was new in 0.1.6
 
-- **Quick updates.** Liftoff checks the installed module before updating and shows **Quick update** or **Recompilation required**.
+- **Quick updates.** Starfall checks the installed module before updating and shows **Quick update** or **Recompilation required**.
   Compatible updates keep `Orbitals_code.dll` or `Orbitals_code.so` in place. When a new module is needed, GCC can reuse matching
   object files from the build cache. **Restore previous version** brings back the previous runtime and module after an update.
   [Updating an installation](launcher/README.md#updating-an-installation)
-- **Liftoff launcher.** Navigate with a controller, change settings that save automatically, stop supported background tasks, and
-  add Liftoff to Steam. The refreshed interface scales on high-DPI displays.
-- **Install from your `.nup`.** Liftoff and RecompLauncher Easy Setup accept NUP v1 archives that contain the base game with the 1.0.5
+- **Starfall launcher.** Navigate with a controller, change settings that save automatically, stop supported background tasks, and
+  add Starfall to Steam. The refreshed interface scales on high-DPI displays.
+- **Install from your `.nup`.** Starfall and RecompLauncher Easy Setup accept NUP v1 archives that contain the base game with the 1.0.5
   update (from v0.1.7 the only supported version), including archives with DLC. Setup extracts the base game's ExeFS and RomFS. You can also install from an extracted folder.
   [External launcher setup](#recomplauncher-and-quiver)
-- **Portable and moved installations.** Create `portable.txt` next to Liftoff or its AppImage to store profiles, saves and the shader
-  cache in `portable-data/`. When a move breaks the links to your extracted game, Liftoff can reconnect the original files and keep a
+- **Portable and moved installations.** Create `portable.txt` next to Starfall or its AppImage to store profiles, saves and the shader
+  cache in `portable-data/`. When a move breaks the links to your extracted game, Starfall can reconnect the original files and keep a
   compatible module. [Launcher guide](launcher/README.md#install-and-play)
 - **Windows setup.** The installer verifies the downloaded Python package and extracts it with .NET's ZIP support. Build-tool downloads
   with pinned checksums can retry with Windows curl if Python rejects the TLS certificate.
 - **Windows launches from deep folders.** The runtime can open long RomFS paths in the session folders created when launching through
-  RecompLauncher and Quiver. Both Windows launchers reached the title screen with the fix, with Quiver launching through Liftoff.
+  RecompLauncher and Quiver. Both Windows launchers reached the title screen with the fix, with Quiver launching through Starfall.
 - **TV resolution and ultrawide.** The default output is 1080p. TV mode offers up to 2160p at 16:9, experimental 2560×1080 and 3440×1440
   at 21:9, and experimental 3840×1080 and 5120×1440 at 32:9. Use **Settings → Graphics → Display → TV aspect ratio** to select a group.
   Some menus and videos retain their original framing. Internal 3D resolution has its own setting.
@@ -188,9 +185,9 @@ The demos are drawn by the launcher itself, in the spirit of the 90s demoscene �
 
 From v0.1.7 the supported game version is **update 1.0.5**: a NUP v1 archive with the base game and the 1.0.5 update, or a folder with
 `exefs/` and `romfs/` with the update applied. The base game 1.0.0 alone is refused at setup; to keep playing 1.0.0, stay on v0.1.6. Saves
-belong to the Liftoff profile, so installing 1.0.5 keeps them. You also need 16 GB of RAM, a Vulkan 1.3 GPU,
+belong to the Starfall profile, so installing 1.0.5 keeps them. You also need 16 GB of RAM, a Vulkan 1.3 GPU,
 and an internet connection for the initial tool downloads. Allow about 5 GB for the build, plus room for the extracted game when
-installing from a `.nup`. Liftoff lets you choose the installation folder. [Launcher guide](launcher/README.md#install-and-play)
+installing from a `.nup`. Starfall lets you choose the installation folder. [Launcher guide](launcher/README.md#install-and-play)
 
 To update an installation you already have, open the new kit and follow [Updating an installation](launcher/README.md#updating-an-installation).
 
@@ -199,7 +196,7 @@ To update an installation you already have, open the new kit and follow [Updatin
 1. Extract the Windows x64 ZIP for your version into an empty folder. [Public releases](https://github.com/Dimi-Sama/OrbitalsPCRecomp/releases)
 2. Double-click **`Orbitals-Launcher.bat`** (it needs Python 3.12+ with Tk and offers to install it with winget if it is missing).
 3. Open **SET UP ORBITALS** and choose your `.nup` containing the base game and its 1.0.5 update, or your updated `exefs/` and `romfs/` folder.
-   Choose **GCC** or **Clang** under **Game-code compiler**, then select **INSTALL**. Liftoff verifies the build tools and compiles your copy locally.
+   Choose **Clang** (the default) or **GCC** under **Game-code compiler**, then select **INSTALL**. Starfall verifies the build tools and compiles your copy locally.
 4. **Prepare now** on the card about the shaders (recommended), then **PLAY**. Plug in a second controller for co-op.
 
 To install from an extracted game folder without the launcher, run these commands from the kit directory.
@@ -228,7 +225,7 @@ module. The **Performance** preset uses 720p internal 3D, and **3D resolution** 
 **RecompLauncher.** In **Easy Setup**, choose your game files with update 1.0.5 and optionally enable **Compile with Clang** and
 **Prepare the shaders**. Easy Setup reuses an installed module when it is compatible. [RecompLauncher setup](launcher/README.md#external-launchers)
 
-**Quiver.** With a version that reads the kit's play manifest, **Play** opens Liftoff when setup is needed. Pick your compiler there.
+**Quiver.** With a version that reads the kit's play manifest, **Play** opens Starfall when setup is needed. Pick your compiler there.
 After setup, **Play** starts the selected installation. Both frontends can pass a controller layout for that session.
 [Quiver setup](launcher/README.md#external-launchers)
 

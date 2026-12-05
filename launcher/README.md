@@ -41,7 +41,7 @@ its data in `%LOCALAPPDATA%/OrbitalsLauncher` on Windows, and in `$XDG_DATA_HOME
 on Linux.
 
 To keep profiles, saves and the shader cache with the launcher, create an empty `portable.txt` alongside the launcher scripts or
-the AppImage. Liftoff then uses `portable-data/` beside it. On first start it offers to copy your existing data. The original profiles
+the AppImage. Starfall then uses `portable-data/` beside it. On first start it offers to copy your existing data. The original profiles
 and saves stay in their previous folder. Paths inside the kit stay relative to it. `--data-dir`, RecompLauncher and Quiver retain
 their own data folders.
 
@@ -51,7 +51,7 @@ their own data folders.
    folder extracted from your copy with `exefs/` and `romfs/` with 1.0.5 applied. From v0.1.7 only game update 1.0.5 is supported; the base
    game 1.0.0 is refused (stay on v0.1.6 for it), and saves are kept because they belong to the profile. Use `games/Orbitals` or choose an empty or new installation folder. An existing complete
    installation can be selected in place. Keep the ExeFS/RomFS source folder if you use the folder method. From a NUP with bundled
-   updates or DLC, Liftoff verifies the base package and extracts its ExeFS and RomFS. Setup leaves the bundled updates and DLC out.
+   updates or DLC, Starfall verifies the base package and extracts its ExeFS and RomFS. Setup leaves the bundled updates and DLC out.
    To compare this with a folder install, use the base package's ExeFS and RomFS without applying an update.
    Keep enough free space for the base game and the build.
    **Stop** during NUP extraction removes the temporary extraction and lets you start the import again.
@@ -59,15 +59,15 @@ their own data folders.
    [BUILDING.md](../BUILDING.md#linux--steam-deck). The page shows progress and offers **Try again** on failure. Build output goes to
    `games/setup.log`. Once recompilation starts, let it finish before closing the launcher.
 2. Or **Select an existing installation folder** containing `Orbitals.exe` and `Orbitals_code.dll` on Windows, or `Orbitals` and
-   `Orbitals_code.so` on Linux. If you moved the game and its ExeFS or RomFS link is broken, Liftoff asks for the original extracted
+   `Orbitals_code.so` on Linux. If you moved the game and its ExeFS or RomFS link is broken, Starfall asks for the original extracted
    game folder and reconnects the missing links. This reuses the already compiled game.
 3. **Play**. *READY* means the expected layout is there; the rendering itself depends on the build, its dependencies and the
    GPU driver.
 
 ### Updating an installation
 
-Open the new kit and select the existing installation in **Game Files** if Liftoff has not already found it. **Check installed
-code** identifies a **Quick update** or **Recompilation required** before you start. With a matching build fingerprint, Liftoff
+Open the new kit and select the existing installation in **Game Files** if Starfall has not already found it. **Check installed
+code** identifies a **Quick update** or **Recompilation required** before you start. With a matching build fingerprint, Starfall
 installs the bundled runtime and tools in the selected folder and reuses the compiled game module. A rebuild uses the same
 installation folder and reuses compatible objects from its local build cache.
 
@@ -79,7 +79,7 @@ An installation from a release before fingerprints were introduced needs one reb
 generated calls to the TV resolution parser so the runtime hook can intercept them. That hook requires the regenerated code.
 
 RecompLauncher can run the same check through the manifest's `--prepare` command, which reports the chosen path in its progress
-output. Quiver's manifest-based `--play` opens Liftoff when it needs to offer an update. A compiler is unnecessary for a quick
+output. Quiver's manifest-based `--play` opens Starfall when it needs to offer an update. A compiler is unnecessary for a quick
 update on Steam Deck. Rebuilding on the Deck requires the Linux build tools described in BUILDING.md.
 
 The title screen's menu holds the pages. A card on its left says what needs you, one thing at a time: a failure with what can be done
@@ -94,21 +94,21 @@ runtime come from the first lines of its log, once a session has run.
 ## External launchers
 
 **Testing a runtime.** Run `python -m launcher --runtime-override /path/to/runtime` to use a compatible test build for that launcher session.
-Liftoff checks it against the existing recompiled module and copies it into each game session. The installed runtime stays in place.
+Starfall checks it against the existing recompiled module and copies it into each game session. The installed runtime stays in place.
 
 **RecompLauncher.** Easy Setup accepts a `.nup` containing the base game and the 1.0.5 update, or a folder with both applied from your own copy.
 It builds the game locally and can prepare the shaders. Enable **Compile with Clang** to use it when the game code needs to be built.
 Keep the source folder in place for folder-based setups. A NUP setup keeps its
-extracted game data in the installation. Play uses Liftoff's profiles in the frontend's data directory. Button layout, TV resolution,
+extracted game data in the installation. Play uses Starfall's profiles in the frontend's data directory. Button layout, TV resolution,
 and ultrawide overrides apply to the current session. RecompLauncher handles updates. [RecompLauncher setup guide](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#prepare-your-own-setup-step)
 
-**Quiver.** When Quiver applies the kit's play manifest, the first Play opens Liftoff. Set up game update 1.0.5 in Liftoff. Subsequent Play
+**Quiver.** When Quiver applies the kit's play manifest, the first Play opens Starfall. Set up game update 1.0.5 in Starfall. Subsequent Play
 starts the selected installation with the session settings from Quiver. If Quiver asks for the
 executable, choose `Orbitals-Launcher.bat` on Windows, `Orbitals-Launcher.sh` in the Linux archive or the Linux AppImage. On versions
 of Quiver that launch the entry point directly, such as Quiver 4.0 beta.9, add the launcher as a local program and press Play inside
-Liftoff. [Quiver launch options](https://github.com/tgeorgiadis/quiver-launcher/releases)
+Starfall. [Quiver launch options](https://github.com/tgeorgiadis/quiver-launcher/releases)
 
-In Liftoff, choose **GCC** or **Clang** under **Game-code compiler** before pressing **Install**. GCC is the default. Liftoff downloads
+In Starfall, choose **Clang** or **GCC** under **Game-code compiler** before pressing **Install**. Clang is the default. Starfall downloads
 Zig for Clang on first use. A Linux source build still needs GCC to build the runtime itself when the kit has no compatible prebuilt runtime.
 
 ## Saves and settings
@@ -190,9 +190,10 @@ Reports are never sent automatically.
 
 ## Drawings and typefaces
 
-`tools/launcher_art/render.py` draws the icon, the logotype and the Steam images again (it needs Pillow and the Dela Gothic One font, SIL
-Open Font License). `launcher/paint.py` draws the bars, the screentone and the small shapes while the launcher runs, at the screen's
-scale. Barlow and Barlow Condensed (SIL Open Font License, `assets/fonts/OFL.txt`) are loaded for the launcher only: nothing is installed.
+`tools/launcher_art/starfall_icon.py` draws Starfall's icon again (plain Python). `tools/launcher_art/render.py` draws the Steam images
+(it needs Pillow and the Dela Gothic One font, SIL Open Font License). `launcher/paint.py` draws the plates and the small shapes while
+the launcher runs, at the screen's scale; the title screen's wordmark is set in Barlow Condensed.
+Barlow and Barlow Condensed (SIL Open Font License, `assets/fonts/OFL.txt`) are loaded for the launcher only: nothing is installed.
 
 ## Tests and distribution
 

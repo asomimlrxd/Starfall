@@ -39,7 +39,7 @@ PAKS = ("global.ucas", "global.utoc", "Orbitals-Switch2.pak",
 PAK_DIR = Path("Orbitals/Content/Paks")
 SAVE_KINDS = {"user", "system", "device", "bcat", "cache", "temp"}
 SAVE_NAMES = {"AutoSave", "OrbInputUserSettings", "ProfileSave", "SharedGameSettings"}
-ISSUES_URL = "https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues"
+ISSUES_URL = ""
 FOV_CHOICES = tuple(range(70, 151, 5))   # camera field of view in percent of the game's own (runtime key fov)
 DEFAULT_SETTINGS = {
     "mode": "Portable", "display": "Windowed", "size": "1280x720",
@@ -900,7 +900,14 @@ def launch_options(game, run, cache, settings):
                NXRT_VK_VALIDATION="1" if os.environ.get("NXRT_VK_VALIDATION") == "1" else "0",
                # The flight recorder (the last 120 frames and every draw, for F5 / gamectl captures) is a development tool: ~440 MB of host memory
                # and a frame copy each present. Off for players; NXRT_VK_FLIGHT=1 in the environment keeps it
-               NXRT_VK_FLIGHT=os.environ.get("NXRT_VK_FLIGHT", "0"))
+               NXRT_VK_FLIGHT=os.environ.get("NXRT_VK_FLIGHT", "0"),
+               # Deferred recording (vk_defer.c, on by default): NXRT_VK_DEFER=0 in the environment turns it off for a comparison
+               NXRT_VK_DEFER=os.environ.get("NXRT_VK_DEFER", "1"),
+               # Starfall: draws recorded by worker threads in slices of 16 (half the CPU's threads less one, at most 6), and a pass left open over
+               # the game's target unbinds; each can be set in the environment for a comparison
+               NXRT_VK_SLICE_DRAWS=os.environ.get("NXRT_VK_SLICE_DRAWS", "16"),
+               NXRT_VK_SLICE_WORKERS=os.environ.get("NXRT_VK_SLICE_WORKERS", str(max(1, min(6, (os.cpu_count() or 4) // 2 - 1)))),
+               NXRT_VK_RT_UNBIND_KEEP=os.environ.get("NXRT_VK_RT_UNBIND_KEEP", "1"))
     if os.environ.get("ORBITALS_DIAGNOSTICS") == "1":   # the 3D resolution the game draws at in the log (tools/release/bench_report.py)
         env["NXRT_VK_LOG_RES"] = "1"
         for key, pattern in (("SWR_TRACE_SYNC", r"[0-9]+(?::(?:[0-9]+|trace))?"),
@@ -1186,8 +1193,8 @@ def validate_settings(settings):
 # Only GET https://api.github.com/repos/<owner/name>/releases/latest is made, on demand or at start when the player enables it;
 # with auto-update on, the release's archive for this platform is downloaded, checked against the release's SHA256SUMS.txt and
 # unpacked beside this kit (download_update); the player's game is then recompiled by the new kit (outdated_release).
-UPDATE_REPOSITORY = "Dimi-Sama/OrbitalsPCRecomp"
-RELEASES_URL = f"https://github.com/{UPDATE_REPOSITORY}/releases"
+UPDATE_REPOSITORY = ""
+RELEASES_URL = f"https://github.com/{UPDATE_REPOSITORY}/releases" if UPDATE_REPOSITORY else ""
 MANAGED = os.environ.get("RECOMPLAUNCHER") == "1"
 MANAGED_TEXT = "Check for updates in the launcher that installed this copy."
 
@@ -1479,9 +1486,12 @@ def setup_log(install_dir=None):
 
 
 def install_from_files(game_data, install_dir=None, on_progress=lambda step, total, text: None, command=None, rebuild=False,
-                       *, game_dir=None, object_cache=None, cflags=(), task=None, clang=False):
+                       *, game_dir=None, object_cache=None, cflags=(), task=None, clang=None):
     """Build from the player's ExeFS and RomFS and record progress in setup.log. `command` supplies a test installer.
-    rebuild: recompile the game code even where a compiled one is already there (an update in place)."""
+    rebuild: recompile the game code even where a compiled one is already there (an update in place).
+    clang: None = Clang (zig cc, -O1) on Windows, the fast build; False = GCC -O2."""
+    if clang is None:
+        clang = WINDOWS
     game_data = Path(game_data).resolve()
     for need in source_lacks(game_data):
         raise LauncherError(f"{need} is missing in {game_data.name}: choose the folder extracted from your copy, with exefs and romfs.")

@@ -116,7 +116,7 @@ class FilesPage:
         for number, (name, line) in enumerate(self.steps or (), 1):
             done, now = number < app.install_step, number == app.install_step
             line.configure(text="   " + name, fg=CYAN if done else INK if now else MUTED,
-                           image=paint.shape("dot", px(12), CYAN) if done else paint.shape("next", px(12), RED) if now else paint.shape("ring", px(12), "#5a64a8"))
+                           image=paint.shape("dot", px(12), CYAN) if done else paint.shape("next", px(12), RED) if now else paint.shape("ring", px(12), "#4d6f7a"))
 
     def setup(self):
         """The three steps of a first installation, or of another one."""
@@ -140,9 +140,9 @@ class FilesPage:
         elif from_nup:
             update = info.update()
             if update:
-                self.text(body, f"Liftoff applies update {update.version_text} and builds from the resulting ExeFS and RomFS.")
+                self.text(body, f"Starfall applies update {update.version_text} and builds from the resulting ExeFS and RomFS.")
             else:
-                self.text(body, "Liftoff verifies and extracts the base game into the installation folder.")
+                self.text(body, "Starfall verifies and extracts the base game into the installation folder.")
             if any(package.kind not in (nup.KIND_BASE, nup.KIND_UPDATE) for package in info.packages):
                 self.text(body, "DLC and other extra packages are skipped.", color=PEACH)
         else:
@@ -160,7 +160,7 @@ class FilesPage:
                   color=MUTED if free >= DISK_GIB else PEACH)
         self.buttons(body, ("Choose installation folder", self.choose_destination, False, not busy),
                      ("Use default", self.default_destination, False, not busy and app.install_target is not None))
-        self.text(body, "Liftoff downloads and checks the Windows build tools in its own folder." if WINDOWS else
+        self.text(body, "Starfall downloads and checks the Windows build tools in its own folder." if WINDOWS else
                   "Install SPIRV-Tools and the .NET 10 runtime from your distribution. The GCC option also needs your distribution's GCC.")
 
         body = self.step(3, "Set up again" if app.game else "Set up", False)
@@ -179,7 +179,7 @@ class FilesPage:
         compiler.bind("<Right>", lambda _: select(1))
         compiler.bind("<Up>", lambda _: dialogs.toward(compiler, 0, -1, app.page) and "break")
         compiler.bind("<Down>", lambda _: dialogs.toward(compiler, 0, 1, app.page) and "break")
-        self.text(body, "GCC is the default. Clang usually compiles faster and downloads Zig on first use.")
+        self.text(body, "Clang is the default: it compiles about 4 times faster than GCC. Zig is downloaded on first use.")
         self.text(body, "Allow 20 to 60 minutes for recompilation. You can stop a NUP extraction before recompilation starts.")
         self.buttons(body, ("INSTALL", app.start_install, True, lacks == [] and not problem and not busy),
                      *((("Select an existing installation folder", app.locate, False, not busy),) if not app.game else ()), first=lacks == [])
@@ -200,7 +200,7 @@ class FilesPage:
         frame, inside = card(self.page, CYAN if done else PEACH)
         frame.pack(fill="x", pady=(0, px(10)))
         mark = headline(inside, "OK" if done else str(number), size=15, color=BG, compound="center", anchor="center",
-                        image=paint.leaning(px(46), px(30), px(8), CYAN if done else PEACH))
+                        image=paint.plate(px(46), px(30), px(8), CYAN if done else PEACH))
         mark.pack(side="left", anchor="n", padx=(0, px(16)))
         body = tk.Frame(inside, bg=PANEL)
         body.pack(side="left", fill="x", expand=True)

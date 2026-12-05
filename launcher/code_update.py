@@ -15,7 +15,7 @@ import module_build as build
 from . import core, cpu_level
 
 FAST = "Quick update"
-RECOMPILE = "Recompilation required (estimated 20–60 minutes; up to 90 on Steam Deck)"
+RECOMPILE = "Recompilation required (estimated 20–60 minutes)"
 READY = "Already built"
 # Why a recompilation is needed when the kit's game-code contract changed (module_build.runtime_contract). Keep it to the latest change.
 CONTRACT_CHANGE = ("This version corrects how the game's multiply-add math is rounded: the console rounds a fused multiply-add "

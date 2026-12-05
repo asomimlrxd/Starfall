@@ -234,7 +234,7 @@ class LauncherWindowTest(LauncherWindow):
         install = self.buttons(app.page)["Install"]
         self.assertTrue(install.instate(["!disabled"]))
         compiler = next(w for w in self.every(app.page) if w.winfo_class() == "TCombobox")
-        self.assertEqual(compiler.get(), "GCC")
+        self.assertEqual(compiler.get(), "Clang")   # Starfall: Clang is the default
         self.assertEqual(tuple(compiler.cget("values")), ("GCC", "Clang"))
         compiler.current(1)
         native = self.root / "game"
@@ -255,7 +255,7 @@ class LauncherWindowTest(LauncherWindow):
             go_on.wait(20)
             return core.installation(native)
 
-        with patch.object(ui, "stage_install", side_effect=setup):
+        with patch.object(ui, "stage_install", side_effect=setup), patch.object(app, "prepare_shaders") as prepare:
             install.invoke()
             self.spin(0.1)
             self.assertEqual(app.active_page, "Home")   # its demo
@@ -266,6 +266,7 @@ class LauncherWindowTest(LauncherWindow):
             go_on.set()
             self.until(lambda: app.job is None)
         self.assertEqual(app.game.root, native.resolve())
+        prepare.assert_called_once_with(confirm=False)   # the shaders are prepared right after the installation, unasked
         self.assertEqual((app.active_page, app.card().title), ("Home", "Shaders are not prepared"))
 
     def test_files_page_shows_a_failure_with_its_retry(self):
@@ -294,7 +295,7 @@ class LauncherWindowTest(LauncherWindow):
 
         def setup(source, destination, *, from_nup, local, task, on_extract, on_progress, clang, reuse_game=None):
             self.assertTrue(from_nup)
-            self.assertFalse(clang)
+            self.assertTrue(clang)   # Starfall: Clang is the default
             on_extract(core.NupProgress("Extracting and verifying game data", 1, 2))
             while not task.stopped:
                 time.sleep(0.02)

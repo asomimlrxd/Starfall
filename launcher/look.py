@@ -6,20 +6,22 @@ from tkinter import font, ttk
 
 from .core import WINDOWS
 
-# the title screen's palette (neo.py): night, blue, pink, gold
-BG = "#0b0c22"
-RAIL = "#11143a"
-PANEL = "#161b4a"
-ENTRY = "#0d1033"
-LINE = "#2d3b94"
-INK = "#f4f1ff"
-MUTED = "#a3a8d6"
-CYAN = "#46e6ff"
-RED = "#ff4f8b"
-PEACH = "#ffc94a"
-DISABLED = "#7a80b8"   # a label of a control that cannot be used now
-SELECTED = "#2a3480"   # the selected row, while the keys are elsewhere; a button
-BLUE, BLUE_D, PINK_D, SHADOW = "#2e5cff", "#1a2f8f", "#8f1f4d", "#0b1240"
+# Starfall's palette, taken from Orbitals' own screens: the night of space, its teal nebula, the logo's cream, the red of its title
+# stripes, the sky blue of its START button and the orange of its neon (neo.py has the rest)
+BG = "#06121e"
+RAIL = "#0a1a28"
+PANEL = "#0f2433"
+ENTRY = "#081723"
+LINE = "#1f4654"
+INK = "#f3e7dd"
+MUTED = "#93a9b0"
+CYAN = "#6cb4ee"       # (the START button's sky blue: focus, progress, what is done)
+RED = "#e0383a"
+PEACH = "#f28a3a"      # (the neon orange: what waits)
+CREAM = "#ecc3b2"
+DISABLED = "#5f7680"   # a label of a control that cannot be used now
+SELECTED = "#173444"   # the selected row, while the keys are elsewhere; a button
+BLUE, BLUE_D, PINK_D, SHADOW = "#417878", "#0e2a2b", "#91222d", "#030b13"
 HEADING = STRONG = "TkDefaultFont"   # the families of the titles, and of the rows' names (theme)
 SCALE = 1.0            # pixels of this screen per pixel of the design (96 DPI)
 
@@ -66,17 +68,17 @@ def theme(root):
     style.theme_use("clam")
     style.configure(".", background=BG, foreground=INK, bordercolor=LINE, font=(body, 10))
 
-    # buttons: leaning bars, each state a picture whose middle is stretched
+    # buttons: plates with cut corners, each state a picture whose middle is stretched
     high, slant, wide = px(36), px(9), px(60)
-    for name, normal, over, words in (("TButton", SELECTED, "#3b49a8", INK), ("Play.TButton", RED, "#ff7fac", BG)):
-        bar = lambda colour: paint.leaning(wide, high, slant, colour)
+    for name, normal, over, words in (("TButton", SELECTED, "#22495a", INK), ("Play.TButton", RED, "#f05a55", BG)):
+        bar = lambda colour: paint.plate(wide, high, slant, colour)
         element = "Liftoff." + name
-        style.element_create(element, "image", bar(normal), ("disabled", bar("#1e2558")), ("pressed", bar(CYAN)), ("focus", bar(INK)),
+        style.element_create(element, "image", bar(normal), ("disabled", bar("#0d2230")), ("pressed", bar(CYAN)), ("focus", bar(INK)),
                              ("active", bar(over)), border=(slant + px(4), 0), sticky="ew")
         for kind, ground in ((name, BG), ("Card." + name, PANEL)):   # on the page, on a card
             style.layout(kind, [(element, {"sticky": "ew", "children": [
                 ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": ""})]})]})])
-            style.configure(kind, background=ground, foreground=words, font=(HEADING, 13, "bold italic"), padding=(px(18), px(2)), anchor="center")
+            style.configure(kind, background=ground, foreground=words, font=(HEADING, 13, "bold"), padding=(px(18), px(2)), anchor="center")
             style.map(kind, foreground=[("disabled", DISABLED), ("pressed", BG), ("focus", BG)], background=[])
     style.configure("TEntry", fieldbackground=ENTRY, insertcolor=INK, padding=(px(8), px(5)))
     style.configure("TCombobox", fieldbackground=ENTRY, background=PANEL, arrowcolor=CYAN, arrowsize=px(12), padding=(px(7), px(5)))
@@ -90,7 +92,7 @@ def theme(root):
         ("Vertical.Scrollbar.thumb", {"expand": True, "sticky": "nswe"})]})])   # no arrows
     style.configure("Vertical.TScrollbar", background=LINE, troughcolor=RAIL, bordercolor=BG, lightcolor=LINE, darkcolor=LINE,
                     gripcount=0, width=px(10))
-    style.map("Vertical.TScrollbar", background=[("disabled", RAIL), ("pressed", CYAN), ("active", "#5a6bd0")])
+    style.map("Vertical.TScrollbar", background=[("disabled", RAIL), ("pressed", CYAN), ("active", "#2f6676")])
     root.option_add("*TCombobox*Listbox.background", ENTRY)
     root.option_add("*TCombobox*Listbox.foreground", INK)
     root.option_add("*TCombobox*Listbox.selectBackground", LINE)
@@ -108,7 +110,7 @@ def card(parent, strip=BLUE):
 
 def headline(parent, text="", size=17, **options):
     """A title, in the menu's type."""
-    return label(parent, text, **{"size": size, "font_family": HEADING, "style": "bold italic", **options})
+    return label(parent, text, **{"size": size, "font_family": HEADING, "style": "bold", **options})
 
 
 def label(parent, text="", *, color=INK, size=10, bold=False, bg=None, font_family=None, style=None, **options):

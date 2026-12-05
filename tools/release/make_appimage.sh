@@ -46,7 +46,7 @@ tar xzf "$cache/python.tar.gz" -C "$app/usr"   # -> usr/python
   || echo "note: the bundled Python's Tk could not be checked here (no display or libX11): it is checked when the AppImage starts" >&2
 rm -rf "$app/usr/python/lib/python3.12/test" "$app/usr/python/lib/python3.12/idlelib/idle_test"
 
-cp "$app/usr/kit/launcher/assets/orbitals-icon.png" "$app/orbitals-pc-recomp.png"
+cp "$app/usr/kit/launcher/assets/starfall-icon.png" "$app/orbitals-pc-recomp.png"
 cat > "$app/orbitals-pc-recomp.desktop" <<EOF
 [Desktop Entry]
 Type=Application

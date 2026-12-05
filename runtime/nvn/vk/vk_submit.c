@@ -220,6 +220,7 @@ void vks_slot_recorded(int slot) {
 static int cur_here(void) { return g_cur >= 0 && GetCurrentThreadId() == g_cur_tid; }
 uint64_t vks_recording_seq_here(void) { return cur_here() ? g_slot[g_cur].take_seq : 0; }
 int vks_recording(void) { return g_cur >= 0; }
+int vks_slot_now(void) { return g_cur; }   // the slot being recorded, whichever thread asks (a slice worker's staging)
 VkCommandBuffer vks_cb(void) { return g_cur >= 0 ? g_slot[g_cur].main : VK_NULL_HANDLE; }
 VkCommandBuffer vks_upload_cb(void) { if (!cur_here()) return VK_NULL_HANDLE; g_slot[g_cur].up_used = 1; return g_slot[g_cur].up; }
 uint64_t vks_recording_value(void) { return g_cur >= 0 ? atomic_load(&g_vk.tl_assigned) + 1 : 0; }

@@ -33,8 +33,8 @@ class ShortcutTest(unittest.TestCase):
         path = self.root / "applications" / "orbitals.desktop"
         desktop.write_entry(path)
         text = path.read_text(encoding="utf-8")
-        self.assertIn("Name=Orbitals PC Recomp", text)
-        self.assertIn("orbitals-icon.png", text)
+        self.assertIn("Name=Starfall", text)
+        self.assertIn("starfall-icon.png", text)
 
     def test_the_start_file_finds_the_launcher_from_any_folder(self):
         result = subprocess.run([sys.executable, "-B", str(desktop.START), "--help"], cwd=self.root, capture_output=True, text=True, timeout=60)
@@ -63,14 +63,14 @@ class DrawnTest(unittest.TestCase):
         raw = zlib.decompressobj().decompress(body)
         return [raw[y * (w * 4 + 1) + 1:(y + 1) * (w * 4 + 1)] for y in range(len(raw) // (w * 4 + 1))]
 
-    def test_a_leaning_bar_leans_and_is_one_colour(self):
-        rows = self.pixels(paint._leaning(60, 20, 10, "#112233", 0, None), 60)
-        first = [next(x for x in range(60) if row[x * 4 + 3] > 127) for row in rows]
-        self.assertGreater(first[0], first[-1])
+    def test_a_plate_has_two_corners_cut_and_is_one_colour(self):
+        rows = self.pixels(paint._plate(60, 20, 10, "#112233", 0, None), 60)
+        alpha = lambda x, y: rows[y][x * 4 + 3]
+        self.assertEqual((alpha(0, 0), alpha(59, 19), alpha(59, 0), alpha(0, 19)), (0, 0, 255, 255))
         self.assertEqual(rows[10][30 * 4:30 * 4 + 4], bytes((0x11, 0x22, 0x33, 255)))
 
     def test_a_slab_is_at_the_left_only(self):
-        row = self.pixels(paint._leaning(60, 20, 0, "#000000", 8, "#ffffff"), 60)[10]
+        row = self.pixels(paint._plate(60, 20, 0, "#000000", 8, "#ffffff"), 60)[10]
         self.assertEqual((row[4 * 4], row[40 * 4]), (255, 0))
 
 

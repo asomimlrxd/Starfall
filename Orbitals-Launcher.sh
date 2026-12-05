@@ -43,7 +43,7 @@ Name=Orbitals PC Recomp
 Comment=Launcher: install from your own game files, profiles, graphics settings, bug reports
 Exec="$here/Orbitals-Launcher.sh"
 Path=$here
-Icon=$here/launcher/assets/orbitals-icon.png
+Icon=$here/launcher/assets/starfall-icon.png
 Terminal=false
 Categories=Game;
 EOF

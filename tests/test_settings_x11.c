@@ -17,6 +17,7 @@ static int g_ww=960,g_wh=540,g_fullscreen,g_want_fs,mouse_focused=1,volume=50;
 static int g_display_w=1920,g_display_h=1080,scene_height,fov=100;
 static u64 clock_ns=1000000000ull;
 int g_gpu_nvn=1;
+static volatile int g_quit;   /* Q in the panel */
 static u64 keys_held;
 static char g_exedir[1024];
 static void nvn_vsync_set(int enabled){ (void)enabled; }

@@ -255,7 +255,7 @@ def play(args, game, profiles):
     except OSError:
         LOG.warning("event=log_copy_failed")
     if code and code_update.can_restore(game.root):
-        say("To return to the previous version, open this installation in Liftoff and choose Restore previous version in Game Files.")
+        say("To return to the previous version, open this installation in Starfall and choose Restore previous version in Game Files.")
     return code
 
 
@@ -270,7 +270,7 @@ def find_quiver_game(game_dir, profiles):
 
 
 def main(argv, *, open_liftoff=None):
-    parser = argparse.ArgumentParser(prog="launcher", description="Set up or play Orbitals without opening Liftoff.")
+    parser = argparse.ArgumentParser(prog="launcher", description="Set up or play Orbitals without opening Starfall.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="install from your own copy")
     mode.add_argument("--play", action="store_true", help="start the game")
@@ -320,7 +320,7 @@ def main(argv, *, open_liftoff=None):
             if game:
                 options += ["--game-dir", str(game.root)]
             return open_liftoff(options)
-        say("Open Liftoff to set up Orbitals from your copy.")
+        say("Open Starfall to set up Orbitals from your copy.")
         return 2
     except (LauncherError, OSError, ValueError) as error:
         say(str(error))

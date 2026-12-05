@@ -230,6 +230,25 @@ class ObjectCacheTest(unittest.TestCase):
                 self.assertEqual(cc.call_count, 2)
 
 
+    def test_largest_files_compile_first_and_objects_keep_link_order(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            files = []
+            for name, size in (("code_000.c", 10), ("code_001.c", 300), ("code_002.c", 50)):
+                (root / name).write_text("x" * size, encoding="ascii")
+                files.append(str(root / name))
+            started = []
+
+            def compile_one(cmd, _):
+                started.append(Path(cmd[cmd.index("-c") + 1]).name)
+                Path(cmd[-1]).write_bytes(b"object")
+
+            with patch.object(sw, "run_cc", side_effect=compile_one):
+                objs = sw.compile_all(files, "gcc", "2", root, core.WINDOWS, 1, lambda _: None)
+            self.assertEqual(started, ["code_001.c", "code_002.c", "code_000.c"])
+            self.assertEqual([Path(o).stem for o in objs], ["code_000", "code_001", "code_002"])
+
+
 class CodeContractTest(unittest.TestCase):
     def test_detects_changes_to_dispatch_and_codegen(self):
         baseline = build.runtime_contract()

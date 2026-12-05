@@ -86,11 +86,11 @@ typedef struct CPU {
 } CPU;
 
 /* ARM SQDMULH/SQRDMULH on halfwords. The only overflowing product is INT16_MIN squared. */
-SWR_INLINE void v_qdmulh16(CPU* c, unsigned d, unsigned n, unsigned m, int q, int round){
+SWR_INLINE void v_qdmulh16(CPU* c, V128* rf, unsigned d, unsigned n, unsigned m, int q, int round){
 #if defined(__SSE2__) && !defined(__TINYC__)
   __m128i a, b;
-  memcpy(&a, &c->v[n], sizeof a);
-  memcpy(&b, &c->v[m], sizeof b);
+  memcpy(&a, &rf[n], sizeof a);
+  memcpy(&b, &rf[m], sizeof b);
   __m128i low = _mm_mullo_epi16(a, b);
   __m128i high = _mm_mulhi_epi16(a, b);
   __m128i result = _mm_or_si128(_mm_slli_epi16(high, 1), _mm_srli_epi16(low, 15));
@@ -99,11 +99,11 @@ SWR_INLINE void v_qdmulh16(CPU* c, unsigned d, unsigned n, unsigned m, int q, in
   __m128i saturated = _mm_cmpeq_epi16(result, _mm_set1_epi16(-32768));
   result = _mm_xor_si128(result, saturated);
   c->fpsr |= (u32)(_mm_movemask_epi8(saturated) != 0) << 27;
-  memcpy(&c->v[d], &result, sizeof result);
+  memcpy(&rf[d], &result, sizeof result);
 #else
   V128 result = {{0}};
   for(int lane=0; lane<(q ? 8 : 4); ++lane){
-    i32 product = (i32)c->v[n].sh[lane] * c->v[m].sh[lane];
+    i32 product = (i32)rf[n].sh[lane] * rf[m].sh[lane];
     i32 high = (product + (round ? 16384 : 0)) >> 15;
     if(high > 32767){
       high = 32767;
@@ -111,7 +111,7 @@ SWR_INLINE void v_qdmulh16(CPU* c, unsigned d, unsigned n, unsigned m, int q, in
     }
     result.sh[lane] = (i16)high;
   }
-  c->v[d] = result;
+  rf[d] = result;
 #endif
 }
 
@@ -405,11 +405,13 @@ void swr_msr(CPU* c, u32 sysreg, u64 v);
 /* ---- codegen macros ---- */
 #define RX(n) ((n)==31? (u64)0 : c->x[n])
 #define SETX(n,e) do{ u64 t__=(e); if((n)!=31) c->x[n]=t__; }while(0)
-#define SETS(D_,E_)  do{ f32 t__=(E_); V128* p__=&c->v[D_]; p__->d[0]=0; p__->d[1]=0; p__->f[0]=t__; }while(0)
-#define SETD(D_,E_)  do{ f64 t__=(E_); V128* p__=&c->v[D_]; p__->d[1]=0; p__->df[0]=t__; }while(0)
-#define SETSB(D_,E_) do{ u32 t__=(u32)(E_); V128* p__=&c->v[D_]; p__->d[1]=0; p__->d[0]=t__; }while(0)
-#define SETDB(D_,E_) do{ u64 t__=(u64)(E_); V128* p__=&c->v[D_]; p__->d[1]=0; p__->d[0]=t__; }while(0)
-#define SETH(D_,E_)  do{ u16 t__=(u16)(E_); V128* p__=&c->v[D_]; p__->d[1]=0; p__->d[0]=t__; }while(0)
+/* the guest's vector registers as generated code names them: c->v, or a local copy in a function codegen.py promotes */
+#define RF_ (c->v)
+#define SETS(D_,E_)  do{ f32 t__=(E_); V128* p__=&RF_[D_]; p__->d[0]=0; p__->d[1]=0; p__->f[0]=t__; }while(0)
+#define SETD(D_,E_)  do{ f64 t__=(E_); V128* p__=&RF_[D_]; p__->d[1]=0; p__->df[0]=t__; }while(0)
+#define SETSB(D_,E_) do{ u32 t__=(u32)(E_); V128* p__=&RF_[D_]; p__->d[1]=0; p__->d[0]=t__; }while(0)
+#define SETDB(D_,E_) do{ u64 t__=(u64)(E_); V128* p__=&RF_[D_]; p__->d[1]=0; p__->d[0]=t__; }while(0)
+#define SETH(D_,E_)  do{ u16 t__=(u16)(E_); V128* p__=&RF_[D_]; p__->d[1]=0; p__->d[0]=t__; }while(0)
 #define SETHB(d,e) SETH(d,e)
 #define FPRM ((int)((c->fpcr>>22)&3))
 #if defined(__TINYC__)
@@ -474,13 +476,108 @@ SWR_INLINE __m128d fma_ro_pd_(__m128d p, __m128d z){
 #define FMLA64(d,a,b) ((d)+(a)*(b))
 #endif
 #endif
-/* Packed FMLA/FMLS on single-precision lanes. Use the same intermediate precision as FMLA32. */
-SWR_INLINE void v_fmla32(CPU* c, unsigned d, unsigned n, unsigned m, int q, int subtract){
-  V128 addend = c->v[d], left = c->v[n], right = c->v[m], result = {{0}};
+/* UZP1/UZP2 (kind 1), TRN1/TRN2 (kind 2), ZIP1/ZIP2 (kind 3); part 0/1 = the 1/2 form, size = log2 of the lane bytes.
+   One or two SSE2 instructions: lane by lane, a compiler writes each lane to memory and reads the register back whole, a
+   store-forwarding stall per instruction (the hot audio loop of co-op gameplay, F_EB58180, interleaves .8H eight times a pass). */
+SWR_INLINE void v_perm(V128* rf, unsigned d, unsigned n, unsigned m, int kind, int part, int size, int q){
+  V128 a=rf[n], b=rf[m], r;
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128i x, y, t;
+  memcpy(&x,&a,16); memcpy(&y,&b,16);
+  if(!q && kind==1){ x=_mm_unpacklo_epi64(x,y); y=x; }   /* 64-bit UZP: the even/odd lanes of a.lo:b.lo */
+  if(size==3) t= part? _mm_unpackhi_epi64(x,y) : _mm_unpacklo_epi64(x,y);
+  else if(kind==3){
+    if(!q){ t= size==0? _mm_unpacklo_epi8(x,y) : size==1? _mm_unpacklo_epi16(x,y) : _mm_unpacklo_epi32(x,y); if(part) t=_mm_srli_si128(t,8); }
+    else if(part) t= size==0? _mm_unpackhi_epi8(x,y) : size==1? _mm_unpackhi_epi16(x,y) : _mm_unpackhi_epi32(x,y);
+    else t= size==0? _mm_unpacklo_epi8(x,y) : size==1? _mm_unpacklo_epi16(x,y) : _mm_unpacklo_epi32(x,y); }
+  else if(kind==1){
+    if(size==2){ __m128 p=_mm_castsi128_ps(x), s=_mm_castsi128_ps(y);
+      t=_mm_castps_si128(part? _mm_shuffle_ps(p,s,_MM_SHUFFLE(3,1,3,1)) : _mm_shuffle_ps(p,s,_MM_SHUFFLE(2,0,2,0))); }
+    else if(size==1) t= part? _mm_packs_epi32(_mm_srai_epi32(x,16),_mm_srai_epi32(y,16))   /* sign-extended halves: packs is exact */
+                            : _mm_packs_epi32(_mm_srai_epi32(_mm_slli_epi32(x,16),16),_mm_srai_epi32(_mm_slli_epi32(y,16),16));
+    else{ __m128i lo=_mm_set1_epi16(0xFF);
+      t= part? _mm_packus_epi16(_mm_srli_epi16(x,8),_mm_srli_epi16(y,8)) : _mm_packus_epi16(_mm_and_si128(x,lo),_mm_and_si128(y,lo)); } }
+  else{   /* TRN: lane 2i from a, 2i+1 from b */
+    if(size==2){ __m128 p=_mm_castsi128_ps(x), s=_mm_castsi128_ps(y);
+      t=_mm_shuffle_epi32(_mm_castps_si128(part? _mm_shuffle_ps(p,s,_MM_SHUFFLE(3,1,3,1)) : _mm_shuffle_ps(p,s,_MM_SHUFFLE(2,0,2,0))),_MM_SHUFFLE(3,1,2,0)); }
+    else if(size==1){ __m128i lo=_mm_set1_epi32(0xFFFF);
+      t= part? _mm_or_si128(_mm_srli_epi32(x,16),_mm_andnot_si128(lo,y)) : _mm_or_si128(_mm_and_si128(x,lo),_mm_slli_epi32(y,16)); }
+    else{ __m128i lo=_mm_set1_epi16(0xFF);
+      t= part? _mm_or_si128(_mm_srli_epi16(x,8),_mm_andnot_si128(lo,y)) : _mm_or_si128(_mm_and_si128(x,lo),_mm_slli_epi16(y,8)); } }
+  if(!q) t=_mm_move_epi64(t);
+  memcpy(&r,&t,16);
+#else
+  int eb=8<<size, ln=(q?128:64)/eb;
+  r.d[0]=r.d[1]=0;
+  for(int i=0;i<ln;i++){ int from_b, k;
+    if(kind==3){ from_b=i&1; k=i/2+(part? ln/2 : 0); }
+    else if(kind==1){ k=2*i+part; from_b= k>=ln; if(from_b) k-=ln; }
+    else{ from_b=i&1; k=(i/2)*2+part; }
+    const V128* s= from_b? &b : &a;
+    switch(size){ case 0: r.b[i]=s->b[k]; break; case 1: r.h[i]=s->h[k]; break; case 2: r.s[i]=s->s[k]; break; default: r.d[i]=s->d[k]; } }
+#endif
+  rf[d]=r; }
+
+/* SHL (kind 0), USHR (1), SSHR (2) by an immediate, plus rd for USRA/SSRA (acc); size 1-3 = 16/32/64-bit lanes (signed
+   64-bit lanes have no SSE2 shift: a64.py keeps those lane by lane). One SSE shift instead of a lane loop: a compiler writes the
+   lanes to memory one by one and the next instruction reads the register whole, a store-forwarding stall (the bfloat16 to float
+   conversion of the co-op audio loop F_EB58180). A count of the lane width or more gives 0, or the sign for SSHR, as on ARM.
+   SLI (kind 3) and SRI (4) put the shifted bits over rd and keep the bits of rd the shift does not reach. */
+#if defined(__SSE2__) && !defined(__TINYC__)
+SWR_INLINE __m128i v_shift_sse(__m128i a, int kind, int size, int sh){
+  if(kind == 0) return size == 1 ? _mm_slli_epi16(a, sh) : size == 2 ? _mm_slli_epi32(a, sh) : _mm_slli_epi64(a, sh);
+  if(kind == 1) return size == 1 ? _mm_srli_epi16(a, sh) : size == 2 ? _mm_srli_epi32(a, sh) : _mm_srli_epi64(a, sh);
+  return size == 1 ? _mm_srai_epi16(a, sh) : _mm_srai_epi32(a, sh);
+}
+#endif
+SWR_INLINE void v_shift(V128* rf, unsigned d, unsigned n, int kind, int size, int sh, int acc, int q){
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128i a, r; memcpy(&a, &rf[n], 16);
+  if(kind >= 3){
+    __m128i z, mask = v_shift_sse(_mm_set1_epi32(-1), kind - 3, size, sh); memcpy(&z, &rf[d], 16);
+    r = _mm_or_si128(v_shift_sse(a, kind - 3, size, sh), _mm_andnot_si128(mask, z));
+  } else r = v_shift_sse(a, kind, size, sh);
+  if(acc){ __m128i z; memcpy(&z, &rf[d], 16); r = size == 1 ? _mm_add_epi16(z, r) : size == 2 ? _mm_add_epi32(z, r) : _mm_add_epi64(z, r); }
+  if(!q) r = _mm_move_epi64(r);
+  memcpy(&rf[d], &r, 16);
+#else
+  V128 a = rf[n], z = rf[d], r; r.d[1] = 0;
+  for(int i = 0; i < (q ? 16 : 8) >> size; i++){
+    u64 x = size == 1 ? a.h[i] : size == 2 ? a.s[i] : a.d[i], v;
+    i64 sx = size == 1 ? (i64)(i16)a.h[i] : size == 2 ? (i64)(i32)a.s[i] : (i64)a.d[i];
+    if(kind == 0) v = x << sh; else if(kind == 1) v = sh >= 64 ? 0 : x >> sh; else if(kind == 2) v = (u64)(sx >> (sh >= 64 ? 63 : sh));
+    else {
+      u64 full = size == 3 ? ~0ull : (1ull << (8 << size)) - 1, mask = kind == 3 ? (full << sh) & full : sh >= 64 ? 0 : full >> sh;
+      u64 zx = size == 1 ? z.h[i] : size == 2 ? z.s[i] : z.d[i];
+      v = ((kind == 3 ? x << sh : sh >= 64 ? 0 : x >> sh) & mask) | (zx & ~mask);
+    }
+    if(acc) v += size == 1 ? z.h[i] : size == 2 ? z.s[i] : z.d[i];
+    if(size == 1) r.h[i] = (u16)v; else if(size == 2) r.s[i] = (u32)v; else r.d[i] = v;
+  }
+  rf[d] = r;
+#endif
+}
+
+/* the rare NaN lanes of v_fmla32, out of line (-39% with v_shift in the co-op audio loop F_EB58180). The cold paths take the
+   registers by value and return the result: a pointer to the register file would let it escape, and a function codegen.py
+   promotes could no longer keep it in host registers. */
+__attribute__((noinline, cold)) static V128 v_fmla32_nan(V128 addend, V128 left, V128 right, int idx, int q, int subtract, V128 result){
+  for(int lane=0; lane<(q ? 4 : 2); ++lane){
+    f32 x = subtract ? FNEG32(left.f[lane]) : left.f[lane], e = idx < 0 ? right.f[lane] : right.f[idx];
+    result.f[lane] = FNAN3_32(result.f[lane], addend.f[lane], x, e);
+  }
+  return result;
+}
+
+/* Packed FMLA/FMLS on single-precision lanes; idx >= 0: by element (lane idx of rm for every lane). Use the same intermediate
+   precision as FMLA32. */
+#define v_fmla32(rf, d, n, m, q, subtract) v_fmla32x((rf), (d), (n), (m), -1, (q), (subtract))
+SWR_INLINE void v_fmla32x(V128* rf, unsigned d, unsigned n, unsigned m, int idx, int q, int subtract){
+  V128 addend = rf[d], left = rf[n], right = rf[m], result = {{0}};
 #if defined(__SSE2__) && !defined(__TINYC__)
   __m128 a, b, z, value;
   memcpy(&a, &left, sizeof a);
-  memcpy(&b, &right, sizeof b);
+  if(idx < 0) memcpy(&b, &right, sizeof b); else b = _mm_set1_ps(right.f[idx]);
   memcpy(&z, &addend, sizeof z);
   if(subtract) a = _mm_xor_ps(a, _mm_castsi128_ps(_mm_set1_epi32((i32)0x80000000u)));
   // Two-lane instructions leave the upper half clear and do not operate on inactive lanes.
@@ -510,19 +607,107 @@ SWR_INLINE void v_fmla32(CPU* c, unsigned d, unsigned n, unsigned m, int q, int 
 #endif
 #endif
   memcpy(&result, &value, sizeof result);
-  if(UNLIKELY(_mm_movemask_ps(_mm_cmpunord_ps(value, value)))){
-    for(int lane=0; lane<(q ? 4 : 2); ++lane){
-      f32 x = subtract ? FNEG32(left.f[lane]) : left.f[lane];
-      result.f[lane] = FNAN3_32(result.f[lane], addend.f[lane], x, right.f[lane]);
-    }
-  }
+  if(UNLIKELY(_mm_movemask_ps(_mm_cmpunord_ps(value, value)))){ rf[d] = v_fmla32_nan(addend, left, right, idx, q, subtract, result); return; }
 #else
   for(int lane=0; lane<(q ? 4 : 2); ++lane){
-    f32 x = subtract ? FNEG32(left.f[lane]) : left.f[lane];
-    result.f[lane] = FNAN3_32(FMLA32(addend.f[lane], x, right.f[lane]), addend.f[lane], x, right.f[lane]);
+    f32 x = subtract ? FNEG32(left.f[lane]) : left.f[lane], e = idx < 0 ? right.f[lane] : right.f[idx];
+    result.f[lane] = FNAN3_32(FMLA32(addend.f[lane], x, e), addend.f[lane], x, e);
   }
 #endif
-  c->v[d] = result;
+  rf[d] = result;
+}
+
+/* FADD (op 0) FSUB (1) FMUL (2) FDIV (3) FABD (4) on single-precision lanes; idx >= 0: FMUL by element. One SSE operation and the
+   NaN lanes out of line (as v_fmla32x): lane by lane a compiler at -O1 writes the lanes one by one and the next instruction
+   reads the register whole, a store-forwarding stall (the co-op audio graph F_EA3B880, F_EB4ACE0). */
+__attribute__((noinline, cold)) static V128 v_fop32_nan(V128 a, V128 b, int idx, int op, int q, V128 result){
+  for(int i = 0; i < (q ? 4 : 2); i++){ f32 e = idx < 0 ? b.f[i] : b.f[idx];
+    result.f[i] = op == 4 ? swr_fop2_32(8, a.f[i], e) : FNAN2_32(result.f[i], a.f[i], e); }
+  return result; }
+SWR_INLINE void v_fop32(V128* rf, unsigned d, unsigned n, unsigned m, int idx, int op, int q){
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128 a, b, r; memcpy(&a, &rf[n], 16);
+  if(idx < 0) memcpy(&b, &rf[m], 16); else b = _mm_set1_ps(rf[m].f[idx]);
+  if(!q){ a = _mm_movelh_ps(a, _mm_setzero_ps()); b = _mm_movelh_ps(b, op == 3 ? _mm_set1_ps(1.f) : _mm_setzero_ps()); }   /* inactive lanes: 0, no denormal or 0/0 */
+  r = op == 0 ? _mm_add_ps(a, b) : op == 1 ? _mm_sub_ps(a, b) : op == 2 ? _mm_mul_ps(a, b) : op == 3 ? _mm_div_ps(a, b)
+    : _mm_andnot_ps(_mm_set1_ps(-0.f), _mm_sub_ps(a, b));
+  V128 result; memcpy(&result, &r, 16);
+  if(UNLIKELY(_mm_movemask_ps(_mm_cmpunord_ps(r, r)))){ rf[d] = v_fop32_nan(rf[n], rf[m], idx, op, q, result); return; }
+  rf[d] = result;
+#else
+  V128 a = rf[n], b = rf[m], r; r.d[1] = 0;
+  for(int i = 0; i < (q ? 4 : 2); i++){ f32 x = a.f[i], e = idx < 0 ? b.f[i] : b.f[idx];
+    r.f[i] = op == 4 ? swr_fop2_32(8, x, e) : FNAN2_32(op == 0 ? x + e : op == 1 ? x - e : op == 2 ? x * e : x / e, x, e); }
+  rf[d] = r;
+#endif
+}
+
+/* FCMEQ (kind 0) FCMGE (1) FCMGT (2), register, single-precision lanes: an ordered compare, a NaN gives 0 as on ARM */
+SWR_INLINE void v_fcmp32(V128* rf, unsigned d, unsigned n, unsigned m, int kind, int q){
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128 a, b, r; memcpy(&a, &rf[n], 16); memcpy(&b, &rf[m], 16);
+  r = kind == 0 ? _mm_cmpeq_ps(a, b) : kind == 1 ? _mm_cmpge_ps(a, b) : _mm_cmpgt_ps(a, b);
+  if(!q) r = _mm_castsi128_ps(_mm_move_epi64(_mm_castps_si128(r)));
+  memcpy(&rf[d], &r, 16);
+#else
+  V128 a = rf[n], b = rf[m], r; r.d[1] = 0;
+  for(int i = 0; i < (q ? 4 : 2); i++)
+    r.s[i] = (kind == 0 ? a.f[i] == b.f[i] : kind == 1 ? a.f[i] >= b.f[i] : a.f[i] > b.f[i]) ? 0xFFFFFFFFu : 0;
+  rf[d] = r;
+#endif
+}
+
+/* FCM{EQ,GE,GT,LE,LT} #0 on single-precision lanes, kind as swr_fcmz_32 (0 eq, 1 ge, 2 gt, 5 le, 6 lt): an ordered compare, a NaN gives 0 */
+SWR_INLINE void v_fcmz32(V128* rf, unsigned d, unsigned n, int kind, int q){
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128 a, z = _mm_setzero_ps(), r; memcpy(&a, &rf[n], 16);
+  r = kind == 0 ? _mm_cmpeq_ps(a, z) : kind == 1 ? _mm_cmpge_ps(a, z) : kind == 2 ? _mm_cmpgt_ps(a, z) : kind == 5 ? _mm_cmple_ps(a, z) : _mm_cmplt_ps(a, z);
+  if(!q) r = _mm_castsi128_ps(_mm_move_epi64(_mm_castps_si128(r)));
+  memcpy(&rf[d], &r, 16);
+#else
+  V128 a = rf[n], r; r.d[1] = 0;
+  for(int i = 0; i < (q ? 4 : 2); i++) r.s[i] = swr_fcmz_32(kind, a.f[i]);
+  rf[d] = r;
+#endif
+}
+
+/* FCVTZS (away 0) and FCVTAS (away 1, to nearest with ties away from zero) to signed 32-bit lanes: a truncation, then for
+   FCVTAS one step away from zero where the dropped fraction is half or more (exact below 2^23, none above). A NaN or a value
+   out of range (0x80000000 from SSE) goes lane by lane to swr_fcvt_32, which saturates as ARM does. */
+__attribute__((noinline, cold)) static V128 v_fcvts32_slow(V128 a, int away, int q){
+  V128 r; r.d[1] = 0;
+  for(int i = 0; i < (q ? 4 : 2); i++) r.s[i] = swr_fcvt_32(a.f[i], away ? 4 : 3, 0);
+  return r; }
+SWR_INLINE void v_fcvts32(V128* rf, unsigned d, unsigned n, int away, int q){
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128 a; memcpy(&a, &rf[n], 16);
+  if(!q) a = _mm_movelh_ps(a, _mm_setzero_ps());
+  __m128i t = _mm_cvttps_epi32(a);
+  if(UNLIKELY(_mm_movemask_epi8(_mm_cmpeq_epi32(t, _mm_set1_epi32((int)0x80000000u))))){ rf[d] = v_fcvts32_slow(rf[n], away, q); return; }
+  if(away){
+    __m128 frac = _mm_andnot_ps(_mm_set1_ps(-0.f), _mm_sub_ps(a, _mm_cvtepi32_ps(t)));
+    __m128i step = _mm_or_si128(_mm_srai_epi32(_mm_castps_si128(a), 31), _mm_set1_epi32(1));   /* -1 or +1, the sign of a */
+    t = _mm_add_epi32(t, _mm_and_si128(_mm_castps_si128(_mm_cmpge_ps(frac, _mm_set1_ps(.5f))), step));
+  }
+  memcpy(&rf[d], &t, 16);
+#else
+  rf[d] = v_fcvts32_slow(rf[n], away, q);
+#endif
+}
+
+/* DUP: one value (size 0-3 = 8/16/32/64 bits) in every lane, the upper half cleared for the 64-bit forms */
+SWR_INLINE void v_dup(V128* rf, unsigned d, int size, u64 e, int q){
+#if defined(__SSE2__) && !defined(__TINYC__)
+  __m128i r = size == 0 ? _mm_set1_epi8((char)e) : size == 1 ? _mm_set1_epi16((short)e) : size == 2 ? _mm_set1_epi32((int)e)
+            : _mm_set1_epi64x((long long)e);
+  if(!q) r = _mm_move_epi64(r);
+  memcpy(&rf[d], &r, 16);
+#else
+  V128 r; r.d[1] = 0;
+  for(int i = 0; i < (q ? 16 : 8) >> size; i++){
+    if(size == 0) r.b[i] = (u8)e; else if(size == 1) r.h[i] = (u16)e; else if(size == 2) r.s[i] = (u32)e; else r.d[i] = e; }
+  rf[d] = r;
+#endif
 }
 
 SWR_INLINE void fcmp_(CPU* c, f64 a, f64 b){

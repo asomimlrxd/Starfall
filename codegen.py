@@ -8,7 +8,7 @@ codegen: analysis -> C.
   - fallback interpreter from the same a64.py templates
   - output split into chunks so they compile in parallel
 """
-import array, bisect, sys
+import array, bisect, re, sys
 from pathlib import Path
 import a64
 from a64 import lit, TABLE
@@ -269,23 +269,60 @@ def fix_undef(code, pc, w):
     return code.replace('UNDEF()', 'c->rt->undef(c,%s,%s)' % (lit(pc), lit(w)))
 
 
+# helpers of cpu.h whose leading integer arguments name vector registers, and the inline helpers that take c without touching c->v
+_VREG_ARGS = {'v_perm': 3, 'v_shift': 2, 'v_fmla32x': 3, 'v_fmla32': 3, 'v_fop32': 3, 'v_fcmp32': 3, 'v_fcmz32': 2, 'v_fcvts32': 2, 'v_dup': 1}
+_C_SAFE = {'adds64', 'adds32', 'subs64', 'subs32', 'sbcs64', 'sbcs32', 'set_nzcv', 'get_nzcv', 'logic64', 'logic32', 'fcmp_', 'cond_ok',
+           'ldx', 'stx', 'ldxp', 'stxp', 'v_qdmulh16'}
+_RF_USE = re.compile(r'RF_\[(\d+)\]|(\w+)\(RF_,([\d,]+)|v_qdmulh16\(c,RF_,([\d,]+)|SET(?:S|D|SB|DB|H)\((\d+),')
+
+
+def promoted_vregs(prog, f):
+    """The vector registers of a leaf function with a loop (no calls, no svc, nothing else that reads c->v), which it can keep
+    in a local array the compiler puts in host registers: every instruction otherwise loads and stores c->v in memory (the
+    co-op audio loops). None when the function uses c->v as it is."""
+    regs = set(); loop = False; sset = f.aset
+    for x in f.addrs:
+        w, r = prog.decode(x)
+        if w is None or r is None: return None
+        if isinstance(r, str):
+            if any(k in r for k in ('c->rt', 'UNDEF', 'CALLDYN', 'return', 'goto', 'c->pc')): return None   # exits of its own
+            if any(name not in _C_SAFE for name in re.findall(r'(\w+)\(c[,)]', r)): return None
+            for m in _RF_USE.finditer(r):
+                if m.group(1): regs.add(int(m.group(1)))
+                elif m.group(2):
+                    if m.group(2) not in _VREG_ARGS: return None
+                    regs.update(int(v) for v in m.group(3).strip(',').split(',')[:_VREG_ARGS[m.group(2)]])
+                elif m.group(4): regs.update(int(v) for v in m.group(4).strip(',').split(',')[:3])
+                else: regs.add(int(m.group(5)))
+            if r.count('RF_') != sum(1 for m in _RF_USE.finditer(r) if not m.group(5)): return None   # RF_ used some other way
+        else:
+            k = r[0]
+            if k in ('bl', 'blr', 'svc', 'brk'): return None
+            if k in ('b', 'bc') and r[-1] in sset and r[-1] <= x: loop = True
+    return sorted(regs) if loop and regs and all(v < 32 for v in regs) else None
+
+
 def emit_function(prog, f, funcs):
     s = f.addrs; sset = set(s)
     L = f.leaders
+    vregs = promoted_vregs(prog, f)
+    spill = ''.join('c->v[%d]=rf_[%d]; ' % (v, v) for v in vregs or ())
     out = ['void %s(CPU* RESTRICT c, u64 e){' % f.name, ' u8* const M=c->mem;']
+    if vregs:   # RF_ (cpu.h) names the local copy in this function only
+        out = ['#undef RF_', '#define RF_ rf_'] + out + [' V128 rf_[32]; ' + ''.join('rf_[%d]=c->v[%d]; ' % (v, v) for v in vregs)]
     need_d = len(L) > 1
     if need_d:
         out.append(' if(UNLIKELY(e!=%s)){ c->pc=e; goto D_; }' % lit(f.start))
     else:
-        out.append(' if(UNLIKELY(e!=%s)){ CALLDYN(e); return; }' % lit(f.start))
+        out.append(' if(UNLIKELY(e!=%s)){ %sCALLDYN(e); return; }' % (lit(f.start), spill))
     if s and s[0] != f.start:
         out.append(' goto L_%X;' % f.start)
 
     dyn = getattr(prog, 'dyn_calls', ())
 
     def tail(t):
-        if t in funcs and t not in dyn: return '{ %s(c,%s); return; }' % (funcs[t].name, lit(t))
-        return '{ CALLDYN(%s); return; }' % lit(t)
+        if t in funcs and t not in dyn: return '{ %s%s(c,%s); return; }' % (spill, funcs[t].name, lit(t))
+        return '{ %sCALLDYN(%s); return; }' % (spill, lit(t))
 
     def call(t):
         if t in funcs and t not in dyn: return '%s(c,%s);' % (funcs[t].name, lit(t))
@@ -318,10 +355,10 @@ def emit_function(prog, f, funcs):
                 out.append(' { u64 t_=%s; c->x[30]=%s; CALLDYN(t_); if(UNLIKELY(c->pc!=%s)) return; }' % (r[1], lit(nxt), lit(nxt)))
             elif k == 'br':
                 if need_d: out.append(' c->pc=%s; goto D_;' % r[1])
-                else: out.append(' { u64 t_=%s; CALLDYN(t_); return; }' % r[1])
+                else: out.append(' { u64 t_=%s; %sCALLDYN(t_); return; }' % (r[1], spill))
                 continue
             elif k == 'ret':
-                out.append(' c->pc=%s; return;' % r[1]); continue
+                out.append(' c->pc=%s; %sreturn;' % (r[1], spill)); continue
             elif k == 'svc':
                 out.append(' c->pc=%s; c->rt->svc(c,%s);' % (lit(nxt), r[1]))
             elif k == 'brk':
@@ -333,8 +370,9 @@ def emit_function(prog, f, funcs):
         out.append('D_: switch(c->pc){')
         for x in sorted(L):
             out.append('  case %s: goto L_%X;' % (lit(x), x))
-        out.append('  default: CALLDYN(c->pc); return; }')
+        out.append('  default: %sCALLDYN(c->pc); return; }' % spill)
     out.append('}')
+    if vregs: out += ['#undef RF_', '#define RF_ (c->v)']
     return '\n'.join(out)
 
 

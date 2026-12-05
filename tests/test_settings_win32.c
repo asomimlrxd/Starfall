@@ -17,6 +17,7 @@ static int g_display_w=1920,g_display_h=1080,g_kb_player=1,g_mouse_mode,g_vibrat
 static int scene_height,fov=100,volume=50;
 int g_gpu_nvn=1;
 static u64 keys_held;
+static volatile int g_quit;
 static char g_exedir[MAX_PATH];
 static void nvn_vsync_set(int value){ (void)value; }
 static int upscale_mode=1;
@@ -94,8 +95,10 @@ int main(void){
   assert(g_hwnd);
   settings_toggle();
   assert(settings_window);
+  assert(settings_tab==0 && settings_row==SET_RESUME);   /* Starfall: the panel opens on its Game tab */
+  settings_select_tab(1);
 
-  click(46,SETTINGS_ROWS_Y+SET_TV*SETTINGS_ROW_STEP+20);
+  click(46,SETTINGS_ROWS_Y+(SET_TV-SET_DISPLAY)*SETTINGS_ROW_STEP+20);
   assert(settings_choice==0 && settings_choice_count(SET_TV)==9 && !settings_display.deadline);
   SendMessageA(settings_window,WM_KEYDOWN,VK_RETURN,1L<<30);
   assert(settings_choice==0);
@@ -133,7 +136,7 @@ int main(void){
   press(VK_RETURN);
   assert(!settings_display.deadline && GetPrivateProfileIntA("Settings","window_height",-1,settings_path)==720);
 
-  settings_select_tab(1);
+  settings_select_tab(2);
   press(VK_RETURN);
   press(VK_DOWN); press(VK_DOWN);
   press(VK_RETURN);
@@ -150,9 +153,18 @@ int main(void){
   press(VK_RIGHT);
   assert(upscale_mode==UPSCALE_STANDARD);
 
-  settings_close();
+  settings_select_tab(0);   /* Quit game asks once: the first press arms it, another key disarms it, two presses quit */
+  settings_row=SET_QUIT;
+  press(VK_RETURN);
+  assert(settings_quit_armed && !g_quit);
+  press(VK_UP);
+  assert(!settings_quit_armed);
+  settings_row=SET_QUIT;
+  press(VK_RETURN); press(VK_RETURN);
+  assert(g_quit && !settings_window);
+
   DestroyWindow(g_hwnd);
   DeleteFileA(settings_path);
-  puts("Win32 F10 lists, confirmation, timeout and persistence: ok");
+  puts("Win32 F10 lists, confirmation, timeout, persistence and the Game tab: ok");
   return 0;
 }

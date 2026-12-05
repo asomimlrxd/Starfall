@@ -68,19 +68,20 @@ class ToolsPage(RowsPage):
                     lambda: ("The launcher with its icon on your desktop." if WINDOWS else "The launcher with its icon in your application menu.")
                     + " Adding it again replaces it." + (f"\n\n{self.shortcut_said}" if self.shortcut_said else ""))
         rows.action("Add to Steam", "Add", self.add_to_steam,
-                    lambda: "The launcher as a non-Steam game, for Big Picture and the Steam Deck, with its library images. Your other shortcuts "
+                    lambda: "The launcher as a non-Steam game, for Big Picture, with its library images. Your other shortcuts "
                     "are kept, and a copy of the list before. Adding it again replaces it."
                     + (f"\n\n{self.steam_said}" if self.steam_said else ""), enabled=lambda: not app.job)
         rows.group("Performance")
         rows.action("Optimize compiled game", "Optimize", app.optimize_game, app.optimize_text,
                     enabled=lambda: not (app.process or app.job) and app.optimize_available())
-        rows.group("Updates")
-        rows.action("Latest release", lambda: "Update" if app.update_info else "Check now",
-                    lambda: app.download_update() if app.update_info else app.check_now(),
-                    lambda: app.update_answer or f"You have {app.version}. This asks GitHub for the latest public release.",
-                    enabled=lambda: not (app.process or app.job))
-        rows.action("What's new", "Read", app.update_notes, "The notes of the new release.", enabled=lambda: bool(app.update_info))
-        rows.action("All releases", "Open", lambda: webbrowser.open(RELEASES_URL), "The releases' page in your browser.")
+        if RELEASES_URL:   # no update repository in this build: no update rows
+            rows.group("Updates")
+            rows.action("Latest release", lambda: "Update" if app.update_info else "Check now",
+                        lambda: app.download_update() if app.update_info else app.check_now(),
+                        lambda: app.update_answer or f"You have {app.version}. This asks GitHub for the latest public release.",
+                        enabled=lambda: not (app.process or app.job))
+            rows.action("What's new", "Read", app.update_notes, "The notes of the new release.", enabled=lambda: bool(app.update_info))
+            rows.action("All releases", "Open", lambda: webbrowser.open(RELEASES_URL), "The releases' page in your browser.")
         rows.group("Problems")
         rows.action("Report a problem", "Create", app.report, "Makes a ZIP on this PC, to check before attaching it to a GitHub issue. Nothing is "
                     "sent.", enabled=self.idle)

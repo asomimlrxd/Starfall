@@ -103,12 +103,22 @@ static void segv_nvn(int sig, siginfo_t *si, void *ucv) {
 void nvn_host_init(void) { g_t0_ns = now_ns(); struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = segv_nvn; sa.sa_flags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK; sigemptyset(&sa.sa_mask); sigaction(SIGSEGV, &sa, &g_old_segv); }
 #else
 LONG plat_lazy_try(EXCEPTION_POINTERS *e);   /* plat.c: memory committed on first touch */
+/* A guarded 4-byte read without NVN_GUARDED's setjmp and thread-local buffer (emulated TLS under mingw GCC: two calls a read, ~6% of the translation
+   thread): a fault at nvn_sr32_load continues at nvn_sr32_fail, which returns 0 */
+__asm__(".text\n.globl nvn_safe_read32\n.globl nvn_sr32_load\n.globl nvn_sr32_fail\n"
+        "nvn_safe_read32:\nnvn_sr32_load:\n\tmovl (%rcx), %eax\n\tmovl %eax, (%rdx)\n\tmovl $1, %eax\n\tret\n"
+        "nvn_sr32_fail:\n\txorl %eax, %eax\n\tret\n");
+extern char nvn_sr32_load[], nvn_sr32_fail[];
 /* In this order: the write-protect tracker, lazily committed memory, then a guarded read gives up. Registered first, so before the fatal handler */
 static LONG WINAPI veh_nvn(EXCEPTION_POINTERS *e) {
     if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || e->ExceptionRecord->NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
     void *a = (void *)e->ExceptionRecord->ExceptionInformation[1];
     int wr = e->ExceptionRecord->ExceptionInformation[0] == 1;
     for (int i = 0; i < g_nhook; i++) if (g_hook[i](a, wr, e->ContextRecord)) return EXCEPTION_CONTINUE_EXECUTION;
+    if ((char *)e->ContextRecord->Rip == nvn_sr32_load) {
+        if (plat_lazy_try(e) == EXCEPTION_CONTINUE_EXECUTION) return EXCEPTION_CONTINUE_EXECUTION;
+        e->ContextRecord->Rip = (DWORD64)nvn_sr32_fail; return EXCEPTION_CONTINUE_EXECUTION;
+    }
     void **b = nvn_guard_cur;
     if (!b) return EXCEPTION_CONTINUE_SEARCH;
     if (plat_lazy_try(e) == EXCEPTION_CONTINUE_EXECUTION) return EXCEPTION_CONTINUE_EXECUTION;

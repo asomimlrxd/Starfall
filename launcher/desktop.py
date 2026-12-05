@@ -9,8 +9,8 @@ from pathlib import Path
 from .core import LOG, REPO, WINDOWS, LauncherError
 
 APP_ID = "Liftoff.OrbitalsPCRecomp"
-NAME = "Orbitals PC Recomp"
-ICON = Path(__file__).with_name("assets") / "orbitals.ico"
+NAME = "Starfall"
+ICON = Path(__file__).with_name("assets") / "starfall.ico"
 START = REPO / "Orbitals-Launcher.pyw"
 
 
@@ -193,7 +193,7 @@ Name={NAME}
 Comment=Launcher: install from your own game files, graphics settings, bug reports
 Exec="{start}"
 Path={REPO}
-Icon={ICON.with_name("orbitals-icon.png")}
+Icon={ICON.with_name("starfall-icon.png")}
 Terminal=false
 StartupWMClass=OrbitalsPCRecomp
 Categories=Game;
@@ -210,6 +210,6 @@ def add_shortcut():
     else:
         path = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications" / "orbitals-pc-recomp.desktop"
         write_entry(path)
-        said = "Orbitals PC Recomp is in your application menu."
+        said = f"{NAME} is in your application menu."
     LOG.info("event=shortcut_added")
     return said

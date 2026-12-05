@@ -7,11 +7,12 @@ enum { SETTINGS_MESSAGE=WM_APP+9, SETTINGS_MENU=0x1C10, SETTINGS_REVERT_TIMER=0x
        SETTINGS_ROWS_Y=150, SETTINGS_ROW_STEP=82, SETTINGS_ROW_HEIGHT=72, SETTINGS_FROM_GAME=0x10000,
        SETTINGS_LIST_Y=108, SETTINGS_LIST_STEP=47, SETTINGS_LIST_HEIGHT=43,
        SETTINGS_CONFIRM_Y=344, SETTINGS_CONFIRM_HEIGHT=78, SETTINGS_KEEP_X=48, SETTINGS_REVERT_X=334, SETTINGS_CONFIRM_WIDTH=258 };
-enum SettingsRow { SET_DISPLAY, SET_SIZE, SET_TV, SET_VSYNC, SET_FPS, SET_SCENE, SET_UPSCALE, SET_FOV, SET_FPS_COUNTER, SET_FPS_CORNER, SET_VOLUME, SET_KEYBOARD, SET_MOUSE, SET_MOUSE_SENSITIVITY, SET_VIBRATION };
+enum SettingsRow { SET_RESUME, SET_CREDITS, SET_QUIT, SET_DISPLAY, SET_SIZE, SET_TV, SET_VSYNC, SET_FPS, SET_SCENE, SET_UPSCALE, SET_FOV, SET_FPS_COUNTER, SET_FPS_CORNER, SET_VOLUME, SET_KEYBOARD, SET_MOUSE, SET_MOUSE_SENSITIVITY, SET_VIBRATION };
 
 static HWND settings_window;
 static int settings_tab, settings_row, settings_saved_size, settings_vsync, settings_fps, settings_audio_muted;
 static int settings_choice=-1;
+static int settings_credits, settings_quit_armed;   /* the credits page shown in place of the rows; Quit game asked once */
 static int settings_fps_counter, settings_fps_corner;   /* the FPS counter: shown or not, and its corner (FpsCorner) */
 static char settings_path[MAX_PATH];
 static struct {
@@ -22,13 +23,17 @@ static struct {
   enum SettingsRow row;
   int value;
 } settings_display;
-static const char* const settings_tabs[]={"Display","Graphics","Audio","Controls"};
-static const int settings_first[]={SET_DISPLAY,SET_SCENE,SET_VOLUME,SET_KEYBOARD,SET_VIBRATION+1};
-static const char* const settings_keys[]={"borderless","window_height","tv_resolution","vsync","fps","scene_height","upscale","fov","fps_counter","fps_counter_corner","volume","keyboard","mouse","mouse_sensitivity","vibration"};
+enum { SETTINGS_TABS=5, SETTINGS_TAB_STEP=118, SETTINGS_TAB_WIDTH=112 };
+static const char* const settings_tabs[]={"Game","Display","Graphics","Audio","Controls"};
+static const int settings_first[]={SET_RESUME,SET_DISPLAY,SET_SCENE,SET_VOLUME,SET_KEYBOARD,SET_VIBRATION+1};
+static const char* const settings_keys[]={NULL,NULL,NULL,"borderless","window_height","tv_resolution","vsync","fps","scene_height","upscale","fov","fps_counter","fps_counter_corner","volume","keyboard","mouse","mouse_sensitivity","vibration"};
 static const char* const settings_names[]={
-  "Window mode","Window resolution","TV resolution","VSync","Frame rate","3D resolution","Upscaling filter","Field of view","FPS counter","Counter position","Master volume","Keyboard player","Right stick","Mouse sensitivity","Vibration"
+  "Resume","Credits","Quit game","Window mode","Window resolution","TV resolution","VSync","Frame rate","3D resolution","Upscaling filter","Field of view","FPS counter","Counter position","Master volume","Keyboard player","Right stick","Mouse sensitivity","Vibration"
 };
 static const char* const settings_details[]={
+  "Close this menu and go back to the game.",
+  "Who made what you are playing.",
+  "Close the game. Settings are already saved.",
   "Switch between a resizable window and the full display.",
   "Set the window's client area in pixels.",
   "Change the game's own resolution while playing (this session; the launcher sets the start).",
@@ -168,6 +173,9 @@ static void settings_choice_label(enum SettingsRow row,int index,char* text,size
 
 static void settings_value(enum SettingsRow row, char* text, size_t size){
   switch(row){
+  case SET_RESUME: snprintf(text,size,"Esc"); break;
+  case SET_CREDITS: snprintf(text,size,"Show"); break;
+  case SET_QUIT: snprintf(text,size,"%s",settings_quit_armed?"Press again":"Quit"); break;
   case SET_DISPLAY: snprintf(text,size,"%s",g_fullscreen?"Borderless":"Windowed"); break;
   case SET_SIZE: snprintf(text,size,"%d x %d",g_ww,g_wh); break;
   case SET_TV:
@@ -286,8 +294,18 @@ static void settings_open_choices(void){
   InvalidateRect(settings_window,NULL,FALSE);
 }
 
+static void settings_close(void);
 static void settings_change(enum SettingsRow row, int direction){
   if(!settings_enabled(row) || settings_display.deadline) return;
+  if(row<SET_DISPLAY){   /* the Game tab's actions: Enter, Right, A or a click */
+    if(direction<0) return;
+    if(row==SET_RESUME){ settings_close(); return; }   /* the panel is gone: nothing below may touch it */
+    if(row==SET_CREDITS) settings_credits=1;
+    else if(settings_quit_armed){ LOG("settings panel: quit\n"); settings_close(); g_quit=1; return; }
+    else settings_quit_armed=1;
+    InvalidateRect(settings_window,NULL,FALSE);
+    return;
+  }
   int count=settings_choice_count(row);
   if(count){
     int current=settings_current_choice(row);
@@ -336,7 +354,8 @@ static void settings_change(enum SettingsRow row, int direction){
 }
 
 static void settings_select_tab(int tab){
-  settings_tab=(tab+4)%4;
+  settings_tab=(tab+SETTINGS_TABS)%SETTINGS_TABS;
+  settings_credits=settings_quit_armed=0;
   settings_row=settings_first[settings_tab];
   InvalidateRect(settings_window,NULL,FALSE);
 }
@@ -390,15 +409,28 @@ static void settings_paint_choices(HDC dc,HFONT title,HFONT body,HFONT small){
   cw_text(dc,small,"Enter / South to select   Esc / East to go back",28,583,584,28,DT_LEFT,settings_muted);
 }
 static void settings_paint_menu(HDC dc,HFONT title,HFONT body,HFONT small){
-  cw_text(dc,title,"PC settings",28,16,450,56,DT_LEFT,settings_text);
+  cw_text(dc,title,"Starfall",28,16,450,56,DT_LEFT,settings_text);
   cw_rect(dc,544,28,68,34,settings_surface);
   cw_text(dc,small,"Close",544,28,68,34,DT_CENTER,settings_text);
-  for(int i=0;i<4;i++){
-    int x=28+i*148;
-    cw_rect(dc,x,94,140,44,i==settings_tab?settings_selected:settings_surface);
-    cw_text(dc,body,settings_tabs[i],x,94,140,44,DT_CENTER,i==settings_tab?settings_accent:settings_text);
+  for(int i=0;i<SETTINGS_TABS;i++){
+    int x=28+i*SETTINGS_TAB_STEP;
+    cw_rect(dc,x,94,SETTINGS_TAB_WIDTH,44,i==settings_tab?settings_selected:settings_surface);
+    cw_text(dc,body,settings_tabs[i],x,94,SETTINGS_TAB_WIDTH,44,DT_CENTER,i==settings_tab?settings_accent:settings_text);
   }
-  int first=settings_first[settings_tab], end=settings_first[settings_tab+1];
+  int first=settings_first[settings_tab], end=settings_credits?first:settings_first[settings_tab+1];
+  if(settings_credits){
+    static const char* const credits[][2]={   /* {line, 1 = heading} */
+      {"STARFALL","1"},{"Orbitals, running natively on PC from your own copy of the game.",""},{"",""},
+      {"ORBITALS","1"},{"Developed by Shapefarm. Published by Kepler Interactive.",""},{"",""},
+      {"Starfall is an unofficial fan project. It is not affiliated with",""},
+      {"or endorsed by Shapefarm, Kepler Interactive or Nintendo.",""},
+      {"Games and trademarks belong to their owners.",""},
+      {"Third-party components keep their licences, listed in the game folder.",""},{"",""},
+      {"Thank you for playing.","1"},
+    };
+    for(unsigned i=0;i<sizeof credits/sizeof *credits;i++)
+      cw_text(dc,credits[i][1][0]?body:small,credits[i][0],46,SETTINGS_ROWS_Y+4+(int)i*26,560,26,DT_LEFT,credits[i][1][0]?settings_accent:settings_text);
+  }
   for(int i=first;i<end;i++){
     int y=SETTINGS_ROWS_Y+(i-first)*SETTINGS_ROW_STEP;
     char value[64];
@@ -412,14 +444,14 @@ static void settings_paint_menu(HDC dc,HFONT title,HFONT body,HFONT small){
       cw_text(dc,body,value,338,y+9,166,32,DT_CENTER,control);
       cw_text(dc,small,"List >",514,y+9,70,32,DT_CENTER,control);
     }else{
-      if(settings_enabled(i)){
+      if(settings_enabled(i) && i>=SET_DISPLAY){
         cw_text(dc,body,"<",380,y+9,32,32,DT_CENTER,control);
         cw_text(dc,body,">",552,y+9,32,32,DT_CENTER,control);
       }
       cw_text(dc,body,value,412,y+9,140,32,DT_CENTER,control);
     }
   }
-  cw_text(dc,small,"Enter / South opens a list   Tab / L / R changes category   Esc / East closes",28,583,584,28,DT_LEFT,settings_muted);
+  cw_text(dc,small,settings_credits?"Esc / East button   Back":"Enter / South selects   Tab / L / R changes category   Esc / East closes",28,583,584,28,DT_LEFT,settings_muted);
 }
 static void settings_paint(HWND window){
   PAINTSTRUCT paint;
@@ -452,6 +484,7 @@ static void settings_paint(HWND window){
 
 static void settings_close(void){
   settings_display_finish(0);
+  settings_credits=settings_quit_armed=0;
   DestroyWindow(settings_window);
   settings_window=NULL;
   InterlockedExchange(&g_settings_open,0);
@@ -482,6 +515,12 @@ static void settings_key(WPARAM key){
     InvalidateRect(settings_window,NULL,FALSE);
     return;
   }
+  if(settings_credits){   /* any key leaves the credits; F10 still closes */
+    if(key==VK_F10) settings_close();
+    else{ settings_credits=0; InvalidateRect(settings_window,NULL,FALSE); }
+    return;
+  }
+  if(key!=VK_RETURN && key!=VK_RIGHT) settings_quit_armed=0;
   int first=settings_first[settings_tab], count=settings_first[settings_tab+1]-first;
   switch(key){
   case VK_ESCAPE: case VK_F10: settings_close(); return;
@@ -538,12 +577,15 @@ static LRESULT CALLBACK settings_proc(HWND window,UINT message,WPARAM key,LPARAM
       return 0;
     }
     if(y>=28 && y<62 && x>=544 && x<612) settings_close();
-    else if(y>=94 && y<138 && x>=28 && x<612 && (x-28)%148<140) settings_select_tab((x-28)/148);
+    else if(y>=94 && y<138 && x>=28 && x<612 && (x-28)%SETTINGS_TAB_STEP<SETTINGS_TAB_WIDTH) settings_select_tab((x-28)/SETTINGS_TAB_STEP);
+    else if(settings_credits){ settings_credits=0; InvalidateRect(window,NULL,FALSE); }
     else if(y>=SETTINGS_ROWS_Y && x>=28 && x<612){
       int row_offset=y-SETTINGS_ROWS_Y;
       int row=settings_first[settings_tab]+row_offset/SETTINGS_ROW_STEP;
       if(row<settings_first[settings_tab+1] && row_offset%SETTINGS_ROW_STEP<SETTINGS_ROW_HEIGHT){
+        if(row!=SET_QUIT) settings_quit_armed=0;
         settings_row=row;
+        if(row<SET_DISPLAY){ settings_change(row,1); return 0; }   /* an action row: the whole row is its button */
         if(settings_enabled(row) && settings_choice_count(row)) settings_open_choices();
         else if(row_offset%SETTINGS_ROW_STEP<42 && x>=380 && x<584) settings_change(row,x<412?-1:1);
         InvalidateRect(window,NULL,FALSE);
@@ -558,7 +600,7 @@ static LRESULT CALLBACK settings_proc(HWND window,UINT message,WPARAM key,LPARAM
 static void settings_toggle(void){
   if(settings_window){ settings_close(); return; }
   if(!g_hwnd || g_controls_open || IsIconic(g_hwnd)) return;
-  settings_window=CreateWindowExA(0,"OrbitalsPCSettings","PC settings",WS_CHILD|WS_CLIPSIBLINGS,
+  settings_window=CreateWindowExA(0,"OrbitalsPCSettings","Starfall",WS_CHILD|WS_CLIPSIBLINGS,
                                   0,0,1,1,g_hwnd,NULL,GetModuleHandleA(NULL),NULL);
   if(!settings_window){ WARN("settings panel: window creation failed (%lu)\n",(unsigned long)GetLastError()); return; }
   settings_choice=-1;

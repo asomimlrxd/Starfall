@@ -44,10 +44,10 @@ class ClangTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(core.subprocess, "Popen", side_effect=fake), \
                 mock.patch.object(core, "source_lacks", return_value=()), mock.patch.object(core, "check_game_version"), \
                 mock.patch.object(core, "install_jobs", return_value=4):
-            for clang in (False, True):
+            for clang in (False, True, None):
                 with self.assertRaises(OSError):
                     core.install_from_files(tmp, Path(tmp) / "games", clang=clang)
-        self.assertEqual(seen, [False, True])
+        self.assertEqual(seen, [False, True, True])   # None: Clang, the default on Windows
 
     def test_linux_setup_passes_the_choice_to_the_build_script(self):
         command = ["bash", "build-orbitals-linux.sh", "data", "games", "4"]

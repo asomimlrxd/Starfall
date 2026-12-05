@@ -324,7 +324,8 @@ static uint64_t guest_tick(void) {
 
 static void finish_item(uint64_t n, const pq_item *item, int dropped) {
     double t = dropped ? -1.0 : (now_ns() - t0_ns) / 1e9;
-    uint64_t tick = item->frame_number && !dropped ? guest_tick() : 0;
+    // A dropped present (window minimized) is done too: the game paces itself on this history and waited for good on a frame never marked shown
+    uint64_t tick = item->frame_number ? guest_tick() : 0;
     AcquireSRWLockExclusive(&g_p.lk);
     g_p.tring[n % TRING].n = n; g_p.tring[n % TRING].t = t;
     g_p.tring[n % TRING].native = item->native;
