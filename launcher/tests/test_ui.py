@@ -137,29 +137,45 @@ class LauncherWindowTest(LauncherWindow):
         app = self.window()
         self.controllers(app, "Pad")
         app.show("Home")
-        for pick, page in ((lambda s: s.chips[0], "Files"), (lambda s: next(e for e in s.entries if e.label == "SAVES"), "Saves"), (lambda s: s.pads_spot, "Controls")):
+        for pick, page in ((lambda s: s.chips[0], "Files"), (lambda s: next(e for e in s.entries if e.label == "SAVES"), "Saves"),
+                           (lambda s: s.seat_spots[0], "Controls"), (lambda s: s.seat_spots[1], "Controls")):
             app.show("Home"); self.spin(0.1)
             screen = self.title(app)
             with patch.object(page_settings, "gamepad_inventory", return_value=("XInput", [])):
                 screen.take(pick(screen))
             self.assertEqual(app.active_page, page)
 
-    def test_the_controllers_line_comes_with_their_first_answer(self):
+    def test_the_seats_come_with_the_controllers_first_answer(self):
         app = self.window()
         app.pad_names = None
         app.show("Home")
-        self.assertIsNone(self.title(app).pads_spot)
+        self.assertEqual(self.title(app).seat_spots, [])
         self.tk.after_cancel(app.pads_timer)
         with patch.object(app.pads, "names", return_value=["Pad"]):
             app.watch_pads()
-            self.assertEqual(self.title(app).pads[0], "Pad")
+            self.assertEqual(self.title(app).seats, [("Pad", "pad", "and the keyboard"), None])
+        with patch.object(app.pads, "names", return_value=["Pad", "Other pad"]):
+            app.watch_pads()
+            self.assertEqual(self.title(app).seats[1], ("Other pad", "pad", ""))
+            self.assertEqual(self.title(app).main.hint, "Both seats are taken")
+
+    def test_the_seats_are_who_the_game_gives_each_player(self):
+        app = self.window()
+        for names, keys, seats in (([], 1, [("Keyboard and mouse", "keys", ""), None]), ([], 2, [("Keyboard and mouse", "keys", ""), None]),
+                                   (["Pad"], 2, [("Pad", "pad", ""), ("Keyboard and mouse", "keys", "")]),
+                                   (["Pad", "Two"], 2, [("Pad", "pad", ""), ("Two", "pad", "and the keyboard")])):
+            app.pad_names = names
+            app.profiles.update_active(settings={**app.profiles.settings, "keyboard": keys})
+            self.assertEqual(app.seats(), seats, (names, keys))
+        app.pad_names = []
+        self.assertEqual(app.play_hint(), "Player 2 joins with a controller")
 
     def test_the_arrows_reach_everything_on_the_title_screen(self):
         app = self.window()
         self.controllers(app, "Pad", "Other pad")
         app.show("Home"); self.spin(0.2)
         screen = self.title(app)
-        self.assertEqual(screen.pads[0], "2 controllers: Pad, Other pad")
+        self.assertEqual([seat[0] for seat in screen.seats], ["Pad", "Other pad"])
         reached, todo = {screen.selected}, [screen.selected]
         while todo:
             start = todo.pop()

@@ -131,18 +131,33 @@ class Launcher:
         if names != self.pad_names:
             self.pad_names = names
             screen = self.title_screen()
-            if screen and screen.pads_spot is None:   # the first answer: its line is there from now on
+            if screen and screen.seats is None:   # the first answer: the seats are there from now on
                 self.show("Home")
             elif screen:
-                screen.set_pads(*self.pads_line(), self.keys_line())
+                screen.set_seats(self.seats(), self.play_hint(), self.keys_line())
         self.pads_timer = self.root.after(1000, self.watch_pads)
 
-    def pads_line(self):
-        names = self.pad_names or []
-        if not names:
-            return "No controller connected", False
-        more = f" and {len(names) - 2} more" if len(names) > 2 else ""
-        return (f"{len(names)} controllers: " if len(names) > 1 else "") + ", ".join(names[:2]) + more, True
+    def seats(self):
+        """Who plays where, as the game will see it: the first controller is player 1, the second player 2, and the keyboard and the
+        mouse join the player chosen in Controls (player 2 only beside a first controller). [(device, kind, detail) or None] * 2."""
+        if self.pad_names is None:
+            return None
+        names, keys = self.pad_names, self.settings()["keyboard"]
+        one = (names[0], "pad", "and the keyboard" if keys == 1 else "") if names else ("Keyboard and mouse", "keys", "")
+        if len(names) > 1:
+            two = (names[1], "pad", "and the keyboard" if keys == 2 else "")
+        else:
+            two = ("Keyboard and mouse", "keys", "") if names and keys == 2 else None
+        return [one, two]
+
+    def play_hint(self):
+        if self.process:
+            return "The game is running"
+        seats = self.seats()
+        if seats and not seats[1]:   # the keyboard goes to player 2 only beside player 1's controller
+            return ("Player 2 joins with a second controller, or with the keyboard (Controls)" if self.pad_names
+                    else "Player 2 joins with a controller")
+        return "Both seats are taken" if seats else "Start the game"
 
     def keys_line(self):
         pads = self.pad_names and wanted(self.profiles.data.get("pad_navigation", "auto"))
@@ -648,8 +663,7 @@ class Launcher:
         files = go("Files")
         settings, tools = ("SETTINGS", "Graphics, controls, general", go("Graphics"), True), ("TOOLS", "Shortcuts, reports, logs", go("Tools"), True)
         if self.game:
-            menu = [("PLAY", "The game is running" if self.process else "Start the game · two players: plug in a second controller",
-                     lambda: self.action(self.play), not busy), settings, ("SAVES", "Back up, import, export", go("Saves"), True),
+            menu = [("PLAY", self.play_hint(), lambda: self.action(self.play), not busy), settings, ("SAVES", "Back up, import, export", go("Saves"), True),
                     ("GAME FILES", "What is installed, shaders", files, True), tools]
         else:
             menu = [("SET UP ORBITALS", "From your own copy: about 20 to 60 minutes, once", files, True), settings, tools]
@@ -664,8 +678,7 @@ class Launcher:
         shader_tag = ("SHADERS", f"{shaders.get('validated', 0):,} READY".replace(",", " ") if shaders else "NOT PREPARED",
                       CYAN if shaders else PEACH, files)
         tags = [game_tag, *((shader_tag,) if self.game else ())]
-        pads = (*self.pads_line(), lambda: self.show("Controls")) if self.pad_names is not None else None
-        TitleScreen(self.page, menu, tags, subtitle="A cooperative adventure in space", card=self.card(), pads=pads,
+        TitleScreen(self.page, menu, tags, card=self.card(), seats=self.seats(), on_seat=lambda: self.show("Controls"),
                     footer=self.keys_line(), still=lambda: self.process is not None,
                     animate=bool(self.profiles.data.get("animate", True))).pack(fill="both", expand=True)
 

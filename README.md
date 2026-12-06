@@ -161,11 +161,11 @@ All captured on an RTX 5070 Laptop at 1080p, except the character select (Steam 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/launcher-title.png" alt="The Starfall launcher's title screen: the wordmark on red and orange stripes, a planet, and PLAY, SETTINGS, SAVES, GAME FILES, TOOLS, QUIT"></td>
+<td width="50%"><img src="docs/images/launcher-title.png" alt="The Starfall launcher's title screen: two seats, player 1 and player 2, each with its controller, above PLAY"></td>
 <td width="50%"><img src="docs/images/launcher-settings.png" alt="The launcher's settings, controls tab"></td>
 </tr>
 <tr>
-<td>The title screen shows the next step for your installation. Navigate with a mouse, keyboard or controller.</td>
+<td>The title screen has a seat for each player: plug in a second controller and player 2 takes it. Navigate with a mouse, keyboard or controller.</td>
 <td>Settings: graphics, controls and the launcher, each change explained.</td>
 </tr>
 <tr>

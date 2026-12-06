@@ -1,9 +1,9 @@
 # Orbitals PC Recomp, a work based on SwitchRecomp by MZ Labs. GNU AGPL v3.0 with the additional terms of NOTICE.txt (LICENSE.txt).
-"""The launcher's title screen, drawn by hand on one Tk canvas (no stock widget look): Starfall's own, in Orbitals' colours. The night
-of space over a planet's rim, the STARFALL wordmark on the red stripes of the game's title inside an orbit with its satellite, falling
-stars, and a menu on a column of orbit nodes that the mouse, the keyboard (arrows, Enter) and a controller drive. The menu holds places;
-what needs the player is a card on the left, above the state's chips, which lead to their pages. Draws only; what the entries do comes
-from the caller (ui.py), which keeps the launcher's logic."""
+"""The launcher's title screen, drawn by hand on one Tk canvas (no stock widget look): Starfall's own, in Orbitals' colours. Orbitals is
+played by two, so the screen is two seats, player 1 and player 2, on one orbit, with who sits where as the game will see it; PLAY under
+them, and the other places in a row on a planet's horizon. Above, the STARFALL wordmark on the red stripes of the game's title inside its
+own orbit, the state's chips and a card for what needs the player. Mouse, keyboard (arrows, Enter) and controller drive it. Draws only;
+what the places do comes from the caller (ui.py), which keeps the launcher's logic."""
 import ctypes
 import math
 import os
@@ -97,11 +97,12 @@ class Card:
 
 
 class TitleScreen(tk.Canvas):
-    """menu: [(label, hint, run, enabled)]; tags: [(title, value, colour, run)] shown as the 'PLAYER 1'-style chips; card: a Card or
-    None; pads: (text, connected, run) for the controllers' line, or None. still(): True while the stars should not move (a game is
-    running); they also stop while nobody can see them."""
+    """menu: [(label, hint, run, enabled)], the first the main action (PLAY) under the seats, the others a row on the planet's horizon;
+    tags: [(title, value, colour, run)] shown as the 'PLAYER 1'-style chips; card: a Card or None; seats: [(device, kind, detail) or
+    None] * 2 for players 1 and 2 (kind "pad" or "keys"), or None until the controllers are known; on_seat: what a seat leads to.
+    still(): True while the stars should not move (a game is running); they also stop while nobody can see them."""
 
-    def __init__(self, parent, menu, tags, subtitle="", card=None, pads=None, footer="", still=lambda: False, animate=True, **options):
+    def __init__(self, parent, menu, tags, card=None, seats=None, on_seat=None, footer="", still=lambda: False, animate=True, **options):
         super().__init__(parent, bg=NIGHT, highlightthickness=0, takefocus=1, **options)
         fam = set(font.families())
         self.disp = pick(fam, "Barlow Condensed", "Bahnschrift", "DejaVu Sans Condensed", "Liberation Sans Narrow", "TkDefaultFont")
@@ -109,12 +110,14 @@ class TitleScreen(tk.Canvas):
         self.f_hint = font.Font(family=body, size=10); self.f_small = font.Font(family=body, size=9)
         self.f_bold = font.Font(family=self.disp, size=13, weight="bold")
         self.f_tag = font.Font(family=self.disp, size=13, weight="bold")
-        self.menu, self.tags, self.subtitle, self.card, self.pads, self.footer, self.still = menu, tags, subtitle, card, pads, footer, still
-        self.entries = [Spot("menu", run, enabled, label, hint) for label, hint, run, enabled in menu]
+        self.f_device = font.Font(family=self.disp, size=17, weight="bold")
+        self.menu, self.tags, self.card, self.seats, self.footer, self.still = menu, tags, card, seats, footer, still
+        self.entries = [Spot("main" if i == 0 else "row", run, enabled, label, hint) for i, (label, hint, run, enabled) in enumerate(menu)]
+        self.main, self.row = self.entries[0], self.entries[1:]
         self.buttons = [Spot("button", run, label=label) for label, run in (card.buttons if card else ())]
-        self.pads_spot = Spot("pads", pads[2]) if pads else None
+        self.seat_spots = [Spot("seat", on_seat, label=f"PLAYER {n}") for n in (1, 2)] if seats is not None else []
         self.chips = [Spot("chip", tag[3]) for tag in tags]
-        self.spots = self.entries + ([self.pads_spot] if self.pads_spot else []) + self.buttons + self.chips
+        self.spots = self.entries + self.seat_spots + self.buttons + self.chips
         self.selected = next((spot for spot in self.entries if spot.enabled), self.entries[0])
         self.t = 0; self.running = False; self.cells = []; self.w = self.h = 0; self.resize = None; self.falling = None
         self.moves = animate and motion_allowed()
@@ -127,19 +130,19 @@ class TitleScreen(tk.Canvas):
 
     # ---- input ----
     def go(self, x, y):
-        """Choose the next place in a direction: up and down go round the menu; elsewhere the nearest one that way."""
-        if y and self.selected.kind == "menu":
-            places = [spot for spot in self.entries if spot.enabled]
-            if places:
-                at = places.index(self.selected) if self.selected in places else 0
-                self._select(places[(at + y) % len(places)])
-            return "break"
-        if x > 0 and self.selected.kind == "menu":
+        """Choose the next place in a direction: down from PLAY is the row, up from the row or down from a seat is PLAY; elsewhere the
+        nearest one that way."""
+        kind, row = self.selected.kind, [spot for spot in self.row if spot.enabled]
+        if kind == "main" and y > 0 and row:
+            return self._chosen(row[0])
+        if (kind == "row" and y < 0 or kind == "seat" and y > 0) and self.main.enabled:
+            return self._chosen(self.main)
+        if kind == "row" and y:
             return "break"
         cx, cy = self.selected.middle()
         best = None
         for spot in self.spots:
-            if spot is self.selected or not spot.enabled or (y and spot.kind == "menu"):
+            if spot is self.selected or not spot.enabled or (kind != "row" and spot.kind == "row"):
                 continue
             dx, dy = spot.middle()[0] - cx, spot.middle()[1] - cy
             ahead, aside = (dx * x, abs(dy)) if x else (dy * y, abs(dx))
@@ -147,6 +150,10 @@ class TitleScreen(tk.Canvas):
                 best = (ahead + 2 * aside, spot)
         if best:
             self._select(best[1])
+        return "break"
+
+    def _chosen(self, spot):
+        self._select(spot)
         return "break"
 
     def take(self, spot):
@@ -188,12 +195,12 @@ class TitleScreen(tk.Canvas):
             self.after_cancel(self.resize); self.resize = None
 
     def _split(self, _y=0):
-        """where the left side ends; the menu's column is right of it"""
-        return self.w * 0.56
+        """where what is drawn ends on the right"""
+        return self.w - px(24)
 
-    def _room(self, x, y):
-        """the width left for something from x at height y, before the menu's column"""
-        return self._split(y) - px(38) - x
+    def _room(self, x, _y=0):
+        """the width left for something from x"""
+        return self._split() - x
 
     def _resized(self, _event):
         """The first size at once; while the window is being resized, when it has settled."""
@@ -205,12 +212,13 @@ class TitleScreen(tk.Canvas):
         self.resize = self.after(60, self._draw)
 
     def _sky(self, w, h):
-        """The night, lighter towards the planet's rim, and the planet with its atmosphere."""
+        """The night, lighter towards the planet's rim, and the planet with its atmosphere: a horizon under the seats."""
         bands = 48
         for i in range(bands):
-            glow = max(0.0, 1 - abs(i / (bands - 1) - 0.80) / 0.45) ** 1.6
+            glow = max(0.0, 1 - abs(i / (bands - 1) - 0.86) / 0.45) ** 1.6
             self.create_rectangle(0, h * i / bands, w, h * (i + 1) / bands + 1, fill=paint.mix(NIGHT, SPACE, glow), outline="")
-        cx, cy, r = w * 0.30, h * 1.62, h * 0.88
+        r = w * 2.6   # nearly flat: the row of places stays on the planet to its ends
+        cx, cy = w * 0.5, self.horizon + r
         self.planet = (cx, cy, r)
         for grow, colour, width in ((px(12), RIM[0], px(16)), (px(4), RIM[1], px(5))):
             self.create_oval(cx - r - grow, cy - r - grow, cx + r + grow, cy + r + grow, outline=colour, width=width)
@@ -228,8 +236,8 @@ class TitleScreen(tk.Canvas):
         return points
 
     def _wordmark(self, left, y, room):
-        """STARFALL on the red stripes of Orbitals' title, inside its orbit."""
-        f = fitting(self.disp, 60, 24, ("STARFALL",), room)
+        """STARFALL on the red stripes of Orbitals' title, inside its orbit; where its line ends below."""
+        f = fitting(self.disp, 52, 24, ("STARFALL",), room)
         tw, th = f.measure("STARFALL"), f.metrics("ascent")
         self.orbit = (left + tw / 2, y, tw * 0.60, th * 0.78)
         self.create_line(*self._orbit(math.pi, 2 * math.pi), fill=TEAL, width=px(2), smooth=True)
@@ -241,6 +249,7 @@ class TitleScreen(tk.Canvas):
         self.create_line(*self._orbit(0, math.pi), fill=CREAM, width=px(2), smooth=True)
         self.satellite = self.create_oval(0, 0, 0, 0, fill=CREAM, outline="")
         self._satellite()
+        return y + th * 0.78
 
     def _draw(self):
         self.resize = None
@@ -248,39 +257,35 @@ class TitleScreen(tk.Canvas):
         w, h = max(self.winfo_width(), 400), max(self.winfo_height(), 300)
         self.w, self.h = w, h
         self.falling = None
-        left, up = px(40), h * (0.10 if self.card else 0)   # a card takes the wordmark up a little
-        logo_y, tag_top = h * 0.29 - up, h * 0.42 - up
-        self._sky(w, h)
-        # the places, then what is drawn under and around them
+        self.top = max(px(150), h * 0.27)          # the band of the wordmark, the card and the chips
+        self.horizon = h - px(110)                 # the planet's rim, under the row of places
         self._place_menu()
-        self._place_chips(left, h - px(92))
-        line = tag_top + px(38)
-        if self.pads_spot:
-            width = min(self._room(left, line + px(40)), self.f_hint.measure(self.pads[0]) + px(58))
-            self.pads_spot.box = (left - px(8), line, left - px(8) + width, line + px(28))
-        self._place_card(left, line + (px(42) if self.pads_spot else px(8)), h - px(108))
-        self._draw_sky(w, h, tag_top)
-        self.create_line(self.rule, px(18), self.rule, h - px(18), fill=LINE_C, width=px(2))   # the menu's column
-        self._wordmark(left + px(14), logo_y, self._room(left + px(14), logo_y))
-        self.create_text(left, tag_top + px(13), text="ORBITALS  ·  PC PORT", font=self.f_tag, fill=SKY, anchor="w")
-        if self.subtitle and not self.card:
-            y = line + px(40) if self.pads_spot else line
-            self.create_text(px(42), y, text=self.subtitle, font=self.f_hint, fill=INK, anchor="nw", width=self._room(px(42), y + px(60)))
+        if self.card:   # the band grows down to the card's foot
+            self._place_card(w * 0.52, px(22), h, 2 if h < px(700) else 3)
+            self.top = max(self.top, self.card_box[3] + px(76))
+        self._sky(w, h)
+        self._place_chips(self.top - px(64))
+        self._place_seats()
+        self._draw_sky(w, h)
+        self._draw_link()
+        left = px(40)
+        self._wordmark(left + px(14), self.top * 0.42, w * 0.46 - left)
         credit, more = "SwitchRecomp by MZ Labs", "  ·  your own copy, recompiled on your machine"
-        self.create_text(px(42), h - px(20), text=credit + more if self.f_small.measure(credit + more) <= self._room(px(42), h) else credit,
+        self.create_text(px(42), h - px(20), text=credit + more if self.f_small.measure(credit + more) <= w * 0.5 else credit,
                          font=self.f_small, fill=MUTED, anchor="w")
-        if self.footer and self.entries[-1].box[3] < h - px(36):
-            self.create_text(w - px(24), h - px(20), text=shortened(self.footer, self.f_small, w - px(60) - self._split(h)), font=self.f_small,
+        if self.footer:
+            self.create_text(w - px(24), h - px(20), text=shortened(self.footer, self.f_small, w * 0.45), font=self.f_small,
                              fill=MUTED, anchor="e")
         self._draw_spots()
 
-    def _draw_sky(self, w, h, logo_bottom):
-        """A few stars, and sparkles placed by hand; none under a text or on the planet. The stars are kept per cell of the screen, for
-        _tick."""
+    def _draw_sky(self, w, h):
+        """A few stars, and sparkles placed by hand; none under a text, a seat or on the planet. The stars are kept per cell of the
+        screen, for _tick."""
         rnd = random.Random(3)
         self.cells = [[] for _ in range(CELLS[0] * CELLS[1])]
-        boxes = [spot.box for spot in self.spots] + ([self.card_box] if self.card else [])
-        boxes.append((0, 0.04 * h, self._split(0), logo_bottom + px(34 if self.card else 110)))   # the wordmark and what is under it
+        boxes = [spot.box for spot in self.spots] + ([self.card_box] if self.card else []) + self.seat_boxes
+        boxes.append((0, 0, w * 0.5, self.top))   # the wordmark and its line
+        boxes.append((self.main.box[0] - px(40), self.main.box[1], self.main.box[2] + px(40), self.main.box[3] + px(34)))   # PLAY's hint
         boxes.append((0, h - px(38), w, h))
         px_, py_, pr = self.planet
 
@@ -290,20 +295,19 @@ class TitleScreen(tk.Canvas):
 
         for _ in range(80):
             x, y, s = rnd.uniform(0, w), rnd.uniform(0, h), px(rnd.choice((2, 2, 3)))
-            if over_text(x, y, px(6)) or abs(x - self.rule) < px(16):
+            if over_text(x, y, px(6)):
                 continue
             item = self.create_image(x, y, image=paint.shape("dot", s, TWINKLE[2]))
             column, row = min(int(x / w * CELLS[0]), CELLS[0] - 1), min(int(y / h * CELLS[1]), CELLS[1] - 1)
             self.cells[row * CELLS[0] + column].append((item, s, rnd.uniform(0, 6.28)))
-        for fx, fy, size in ((0.955, 0.085, 40), (0.918, 0.135, 16), (0.675, 0.075, 20), (0.965, 0.865, 26), (0.375, 0.715, 34),
-                             (0.085, 0.70, 18)):
+        for fx, fy, size in ((0.955, 0.085, 40), (0.918, 0.135, 16), (0.475, 0.07, 20), (0.965, 0.62, 26), (0.04, 0.55, 30)):
             x, y = fx * w, fy * h
             if not over_text(x, y, px(size / 2 + 4)):
                 self.create_image(x, y, image=paint.shape("sparkle", px(size), "#fff1e6"))
 
-    def _place_chips(self, x, y):
-        """State chips, bottom left ("PLAYER 1"-style tags), kept left of the menu's column: smaller, then shortened, when they do not fit."""
-        room = self._room(x, y + px(52))
+    def _place_chips(self, y):
+        """State chips, top right ("PLAYER 1"-style tags): smaller, then shortened, when they do not fit in the right half."""
+        room = self.w * 0.46
         for size, pad, gap in ((19, 34, 12), (17, 28, 10), (14, 24, 8)):
             pad, gap = px(pad), px(gap)
             self.f_value = font.Font(family=self.disp, size=size, weight="bold")
@@ -312,15 +316,17 @@ class TitleScreen(tk.Canvas):
                 break
         else:   # the last chip gives way
             widths[-1] = max(self.f_tag.measure(self.tags[-1][0]) + pad, room - sum(widths[:-1]) - gap * (len(widths) - 1))
+        x = self._split() - px(2) - sum(widths) - gap * (len(widths) - 1)
         for spot, width in zip(self.chips, widths):
             spot.box = (x, y, x + width, y + px(56))
             x += width + gap
 
-    def _place_card(self, x, top, bottom):
-        """The card between the logo and the chips: its text gives way when the window is low."""
+    def _place_card(self, x, top, bottom, most):
+        """The card above the chips, at most `most` lines of text."""
         if not self.card:
             return
-        room = min(self._room(x, bottom), px(460)) - px(32)
+        room = min(self._room(x), px(520)) - px(32)
+        x = self._split() - px(2) - room - px(32)
         line = self.f_hint.metrics("linespace")
         self.card_title = fitting(self.disp, 17, 12, (self.card.title,), room)
         widths = [self.f_bold.measure(spot.label.upper()) + px(34) for spot in self.buttons]
@@ -328,7 +334,7 @@ class TitleScreen(tk.Canvas):
         button_h = px(36)
         rows = len(widths) if stacked else min(1, len(widths))
         fixed = px(14) + self.card_title.metrics("linespace") + px(4) + (px(12) + rows * button_h + px(6) * max(0, rows - 1) if rows else 0) + px(14)
-        lines = max(1, int((bottom - top - fixed) / line))
+        lines = max(1, min(most, int((bottom - top - fixed) / line)))
         self.card_lines = self._wrapped(self.card.text, room, lines)
         height = fixed + line * len(self.card_lines)
         self.card_box = (x, top, x + room + px(32), top + height)
@@ -340,64 +346,120 @@ class TitleScreen(tk.Canvas):
             else:
                 bx += width + px(8)
 
-    def _wrapped(self, text, width, lines):
+    def _wrapped(self, text, width, lines, f=None):
+        f = f or self.f_hint
         out = []
         for paragraph in text.split("\n"):
             current = ""
             for word in paragraph.split():
                 longer = f"{current} {word}".strip()
-                if self.f_hint.measure(longer) <= width or not current:
+                if f.measure(longer) <= width or not current:
                     current = longer
                 else:
                     out.append(current); current = word
             out.append(current)
-        out = [shortened(line, self.f_hint, width) for line in out if line]
+        out = [shortened(line, f, width) for line in out if line]
         if len(out) > lines:
             out = out[:lines]
-            out[-1] = shortened(out[-1] + " …", self.f_hint, width)
+            out[-1] = shortened(out[-1] + " …", f, width)
         return out
 
     def _place_menu(self):
-        """The entries' places: the largest type that fits right of the column, hints wrapped, the block kept inside the window."""
-        w, h = self.w, self.h
-        self.x0 = w * 0.62
-        self.hint_width = w - px(60) - self.x0
-        self.rule = self.x0 - px(72)   # the column of the entries' nodes
-        self.f_menu = fitting(self.disp, 29, 18, [m[0] for m in self.menu], self.hint_width)
-        line, hint = self.menu_line(), self.f_hint.metrics("linespace")
-        heights = [line + (hint * (1 if self.f_hint.measure(m[1]) <= self.hint_width else 2) if m[1] else 0) + px(4) for m in self.menu]
-        gap = max(px(4), min(px(15), (h - px(48) - sum(heights)) / max(1, len(heights))))
-        y = max(px(16), min(h * 0.24, (h - sum(heights) - gap * (len(heights) - 1)) / 2))
-        for spot, height in zip(self.entries, heights):
-            spot.box = (self.x0 - px(46), y - px(4), w - px(30), y + height + px(2))
-            y += height + gap
+        """PLAY over the horizon, its hint under it; the other places in a row on the planet, centred, in the largest type that fits."""
+        w = self.w
+        f = fitting(self.disp, 30, 20, (self.main.label,), px(260))
+        self.f_main = f
+        pw, ph = max(px(260), f.measure(self.main.label) + px(80)), px(58)
+        top = self.horizon - px(40) - ph
+        self.main.box = (w / 2 - pw / 2, top, w / 2 + pw / 2, top + ph)
+        n = max(1, len(self.row))
+        self.f_row = fitting(self.disp, 20, 12, [spot.label for spot in self.row], (w - px(80)) / n - px(36))
+        widths = [self.f_row.measure(spot.label) + px(36) for spot in self.row]
+        x, y = w / 2 - (sum(widths) + px(10) * (n - 1)) / 2, self.horizon + px(28)
+        for spot, width in zip(self.row, widths):
+            spot.box = (x, y, x + width, y + px(36))
+            x += width + px(10)
 
-    def menu_line(self):
-        """From an entry's top to its hint: capitals leave the lower part of their line empty."""
-        return round(self.f_menu.metrics("linespace") * 0.88)
+    def _place_seats(self):
+        """The two seats side by side between the top band and PLAY, an orbit's gap between them."""
+        w, gap = self.w, px(110)
+        top = self.top + px(8)
+        bottom = max(self.main.box[1] - px(22), top + px(80))   # (never less, also in a window smaller than the launcher's least)
+        width = max(px(80), min((w - px(80) - gap) / 2, px(400)))
+        boxes = [(w / 2 - gap / 2 - width, top, w / 2 - gap / 2, bottom), (w / 2 + gap / 2, top, w / 2 + gap / 2 + width, bottom)]
+        self.seat_boxes = boxes
+        for spot, box in zip(self.seat_spots, boxes):
+            spot.box = box
+
+    def _draw_link(self):
+        """The orbit both seats are on: seen in the gap between them."""
+        (l1, t, r1, b), (l2, *_rest) = self.seat_boxes
+        cx, cy, rx, ry = (r1 + l2) / 2, (t + b) / 2, (l2 + px(40) - r1) / 2 + (r1 - l1) / 2, (b - t) * 0.16
+        self.create_oval(cx - rx, cy - ry, cx + rx, cy + ry, outline=TEAL, width=px(2), dash=(px(6), px(5)))
+        self.create_image(cx, cy + ry, image=paint.shape("dot", px(8), CREAM))
+
+    def _draw_seat(self, number, box, seat, on):
+        left, top, right, bottom = box
+        text = lambda *place, **style: self.create_text(*place, tags="spots", **style)
+        tone = SKY if number == 1 else ORANGE
+        if seat:
+            self.create_image(left, top, image=paint.plate(right - left, bottom - top, px(18), look.PANEL), anchor="nw", tags="spots")
+            self.create_rectangle(left + px(18), top, right, top + px(4), fill=tone, outline="", tags="spots")
+        else:
+            self.create_rectangle(left, top, right, bottom, fill=NIGHT, outline=DIM, width=px(2), dash=(px(8), px(6)), tags="spots")
+        room = right - left - px(44)
+        line, device_line = self.f_hint.metrics("linespace"), self.f_device.metrics("linespace")
+        foot = bottom - px(22) - 2 * line - device_line   # where the device's lines begin
+        for points in range(46, 15, -2):   # the seat's number as large as its height allows
+            big = font.Font(family=self.disp, size=points, weight="bold")
+            if top + px(14) + big.metrics("ascent") <= foot - px(8):
+                break
+        head = top + px(14) + big.metrics("ascent")
+        text(left + px(22), top + px(14), text=f"P{number}", font=big, fill=tone if seat else DIM, anchor="nw")
+        text(left + px(22) + big.measure(f"P{number}") + px(14), top + px(14) + big.metrics("ascent") * 0.55, text=f"PLAYER {number}",
+             font=self.f_tag, fill=MUTED, anchor="w")
+        size = int(min(right - left, foot - head - px(16)) * 0.8 / look.SCALE)
+        if size >= 40:   # what sits there, large, between the number and the device
+            picture = paint.icon(seat[1] if seat else "pad", paint.mix(look.PANEL if seat else NIGHT, tone if seat else DIM, 0.35),
+                                 min(size, 72), 1.4)
+            self.create_image((left + right) / 2, (head + foot) / 2, image=picture, tags="spots")
+        y = bottom - px(22)
+        if seat:
+            device, kind, detail = seat
+            text(left + px(22), y, text=shortened(detail, self.f_hint, room), font=self.f_hint, fill=MUTED, anchor="sw")
+            y -= self.f_hint.metrics("linespace") + px(2)
+            text(left + px(56), y - px(2), text=shortened(device, self.f_device, room - px(34)), font=self.f_device, fill=INK, anchor="sw")
+            self.create_image(left + px(22), y, image=paint.icon(kind, tone, 26), anchor="sw", tags="spots")
+        else:
+            for words in reversed(self._wrapped("Plug in a controller; Controls says who plays with what", room, 2)):
+                text(left + px(22), y, text=words, font=self.f_hint, fill=MUTED, anchor="sw")
+                y -= self.f_hint.metrics("linespace")
+            text(left + px(22), y - px(2), text="FREE SEAT", font=self.f_device, fill=INK, anchor="sw")
+        if on:
+            self.create_rectangle(left - px(5), top - px(5), right + px(5), bottom + px(5), outline=ICE, width=px(2), tags="spots")
 
     def _draw_spots(self):
         self.delete("spots")
         text = lambda *place, **style: self.create_text(*place, tags="spots", **style)
         image = lambda x, y, picture, anchor="nw": self.create_image(x, y, image=picture, anchor=anchor, tags="spots")
-        line = self.menu_line()
-        for spot in self.entries:
+        if self.seats is None:
+            for box in self.seat_boxes:
+                text((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, text="Looking for controllers…", font=self.f_hint, fill=MUTED)
+        for number, spot in enumerate(self.seat_spots, 1):
+            self._draw_seat(number, spot.box, self.seats[number - 1], spot is self.selected)
+        left, top, right, bottom = self.main.box
+        on = self.main is self.selected and self.main.enabled
+        image(left, top, paint.plate(right - left, bottom - top, px(16), CREAM if on else (RED if self.main.enabled else look.SELECTED)))
+        text((left + right) / 2, (top + bottom) / 2, text=self.main.label, font=self.f_main,
+             fill=NIGHT if on else (CREAM if self.main.enabled else DIM))
+        text((left + right) / 2, bottom + px(10), text=shortened(self.main.hint, self.f_hint, self.w - px(80)), font=self.f_hint,
+             fill=INK if self.main.enabled else DIM, anchor="n")
+        for spot in self.row:
             left, top, right, bottom = spot.box
             on = spot is self.selected and spot.enabled
-            mid, d = (top + bottom) / 2, px(9 if on else 6)
-            self.create_polygon(self.rule, mid - d, self.rule + d, mid, self.rule, mid + d, self.rule - d, mid, width=px(2), tags="spots",
-                                fill=CREAM if on else NIGHT, outline=CREAM if on else (LINE_C if spot.enabled else DIM))   # its node
-            if on:   # the selected entry: a cream plate tied to its node
-                self.create_line(self.rule + d, mid, left, mid, fill=CREAM, width=px(2), tags="spots")
-                image(left, top, paint.plate(right - left, bottom - top, px(14), CREAM))
-            text(self.x0, top - px(1), text=spot.label, font=self.f_menu, fill=NIGHT if on else (INK if spot.enabled else DIM), anchor="nw")
-            text(self.x0 + px(2), top + px(2) + line, text=spot.hint, font=self.f_hint, width=self.hint_width,
-                 fill=ON_CREAM if on else (MUTED if spot.enabled else DIM), anchor="nw")
-        if self.pads_spot:
-            left, top, right, bottom = self.pads_spot.box
-            y = (top + bottom) / 2
-            image(left + px(8), y, paint.icon("pad", SKY if self.pads[1] else MUTED, 22), "w")
-            text(left + px(38), y, text=shortened(self.pads[0], self.f_hint, right - left - px(48)), font=self.f_hint, fill=INK, anchor="w")
+            if on:
+                image(left, top, paint.plate(right - left, bottom - top, px(10), CREAM))
+            text((left + right) / 2, (top + bottom) / 2, text=spot.label, font=self.f_row, fill=NIGHT if on else (INK if spot.enabled else DIM))
         if self.card:
             left, top, right, bottom = self.card_box
             tone = RED if self.card.alarm else SKY
@@ -420,14 +482,13 @@ class TitleScreen(tk.Canvas):
             image(left, top, paint.plate(right - left, px(22), px(7), INK if on else colour))
             text(left + px(12), top + px(11), text=title, font=self.f_tag, fill=NIGHT, anchor="w")
             text(left + px(4), top + px(41), text=shortened(value, self.f_value, right - left - px(6)), font=self.f_value, fill=INK, anchor="w")
-        if self.selected.kind in ("pads", "chip"):
-            left, top, right, bottom = self.selected.box
-            self.create_rectangle(left - px(5), top - px(5), right + px(5), bottom + px(5), outline=ICE, width=px(2), tags="spots")
+            if on:
+                self.create_rectangle(left - px(5), top - px(5), right + px(5), top + px(61), outline=ICE, width=px(2), tags="spots")
 
-    def set_pads(self, text, connected, footer):
-        """The controllers changed: their line, and what the footer says about the keys."""
-        if self.pads_spot and (text, connected) != self.pads[:2]:
-            self.pads, self.footer = (text, connected, self.pads[2]), footer
+    def set_seats(self, seats, hint, footer):
+        """The controllers changed: the seats, what PLAY says about them, and what the footer says about the keys."""
+        if (seats, hint, footer) != (self.seats, self.main.hint, self.footer):
+            self.seats, self.main.hint, self.footer = seats, hint, footer
             self._draw()
 
     def _moving(self):
@@ -444,11 +505,11 @@ class TitleScreen(tk.Canvas):
         (self.tag_raise if near else self.tag_lower)(self.satellite, "word")
 
     def _fall(self):
-        """Now and then a star falls across the sky above the wordmark, down to the left."""
+        """Now and then a star falls across the sky above the seats, down to the left."""
         if self.falling is None:
             if self.t % FALL_EVERY == FALL_EVERY - 1:
                 rnd = random.Random(self.t)
-                x, y = rnd.uniform(0.12, 0.52) * self.w, rnd.uniform(0.02, 0.08) * self.h
+                x, y = rnd.uniform(0.55, 0.95) * self.w, rnd.uniform(0.02, 0.06) * self.h
                 self.falling = [x, y, 0, self.create_line(x, y, x, y, fill=ICE, width=px(2), capstyle="round")]
             return
         x, y, age, item = self.falling
