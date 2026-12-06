@@ -49,7 +49,7 @@ cp "$app/usr/kit/launcher/assets/starfall-icon.png" "$app/orbitals-pc-recomp.png
 cat > "$app/orbitals-pc-recomp.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Liftoff (Orbitals PC Recomp)
+Name=Starfall (Orbitals PC)
 Comment=Install Orbitals from your own game files and play it natively
 Exec=AppRun
 Icon=orbitals-pc-recomp

@@ -14,7 +14,7 @@ each driver before generalizing the result. [SPIR-V barrier instructions](https:
 ## Compare on RTX 3060 or RTX 4090
 
 Run the same intro, including the rainbow curtain and burning ship, through the cockpit and into the first playable space shot.
-Use a test profile and the same camera, resolution, graphics preset and original save state. Restart Liftoff and the game for each
+Use a test profile and the same camera, resolution, graphics preset and original save state. Restart Starfall and the game for each
 row. Start at 30 FPS Reference, record at least 2,000 frames per row when practical, and count one-frame flashes separately from
 hull contours. The game log records the effective driver, subgroup size and workarounds at startup, and counts the changes per shader.
 

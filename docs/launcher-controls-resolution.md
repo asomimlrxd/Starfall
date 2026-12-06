@@ -1,6 +1,6 @@
 # Launcher controls and output resolution
 
-Liftoff exposes these settings as rows in the scrollable Controls and Graphics pages.
+Starfall exposes these settings as rows in the scrollable Controls and Graphics pages.
 
 Controls were adapted from `night/launcher-layout-selection` (`18ebfae`). Nintendo
 and gyro Off remain the defaults, including profiles created before these settings.

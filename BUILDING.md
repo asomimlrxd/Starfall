@@ -14,7 +14,7 @@ The recompiled module, shader cache, pipeline cache and saves are generated loca
 
 In the v0.1.6 launcher, **INSTALL ORBITALS** accepts an extracted folder or a base-game NUP v1. The default destination is
 `games/Orbitals` in the kit. You can also select a new or empty destination whose parent is writable. Use a local NTFS volume
-on Windows so Liftoff can create directory junctions. NUP imports need space on the destination volume for the extracted game
+on Windows so Starfall can create directory junctions. NUP imports need space on the destination volume for the extracted game
 and the AOT build. The command-line setup below continues to accept the extracted folder.
 
 ## Windows: one command
@@ -37,7 +37,7 @@ keep the game data where it is, or pass `-CopyData`. Each step is skipped when i
 
 Use a writable local NTFS drive for the kit and installation. Setup checks junction support before compiling because the shared
 tools, game-data repair and updates depend on it. If finalization fails, close any apps using the folder and retry with the same
-source, destination and compiler. Liftoff and RecompLauncher keep the staged build for the retry. For PowerShell setup, run the
+source, destination and compiler. Starfall and RecompLauncher keep the staged build for the retry. For PowerShell setup, run the
 same command again with any `-Rebuild` or `-RebuildCode` switch removed.
 
 For renderer updates on an existing installation, run the same command with `-RebuildRuntime` to rebuild and install the Win32 executable while reusing `Orbitals_code.dll`.
@@ -131,7 +131,7 @@ Then `bash tools/steamdeck/install-profile.sh <folder> steam_deck_720p30` writes
 game (desktop mode, or Steam → Add a Non-Steam Game in game mode). Nothing outside the folder is changed; SteamOS stays read-only.
 Copy `Orbitals_code.build.json` alongside `Orbitals_code.so`. The fingerprint verifies the bytes of the module as built.
 
-For live translation and shader preparation on the Deck, launch through Liftoff or RecompLauncher so the local tools are discovered.
+For live translation and shader preparation on the Deck, launch through Starfall or RecompLauncher so the local tools are discovered.
 You can also copy the shader cache from your own Windows installation into `Orbitals_nvn/cache`.
 
 ## Checks after a build

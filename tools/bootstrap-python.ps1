@@ -15,7 +15,7 @@ try {
         $entry = Get-Item -LiteralPath $Destination -Force
         if (!$entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                 (Get-ChildItem -LiteralPath $Destination -Force | Select-Object -First 1)) {
-            throw 'The local Python directory is occupied. Choose a fresh Liftoff folder or move the existing python directory before retrying.'
+            throw 'The local Python directory is occupied. Choose a fresh Starfall folder or move the existing python directory before retrying.'
         }
     }
     $stage = Join-Path $parent ('.liftoff-python-' + [Guid]::NewGuid().ToString('N'))

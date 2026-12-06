@@ -3,7 +3,7 @@
 ## Open in v0.1.7
 
 - **Picture freezes after the first cutscene in co-op on an RX 9070 XT** ([#35](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/35)). The cause is not found. A frozen session now
-  records where the GPU stopped; attach the diagnostic ZIP from Liftoff.
+  records where the GPU stopped; attach the diagnostic ZIP from Starfall.
 - **Audio gaps and progressive distortion** on some PCs, and short gaps below about 24 FPS such as co-op on a Steam Deck ([#36](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/36)). The
   game produces at most one audio buffer ring (2,048 frames) per game frame.
 - **Low frame rates on AMD and on some NVIDIA PCs** ([#11](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/11), [#33](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/33)). v0.1.6

@@ -17,7 +17,7 @@ def liftoff(argv=None):
     parser = argparse.ArgumentParser(description="Orbitals Recomp Launcher")
     parser.add_argument("--data-dir", type=Path, help="local folder of the profiles")
     parser.add_argument("--game-dir", type=Path, help="select an Orbitals installation")
-    parser.add_argument("--runtime-override", type=Path, help="run a compatible development runtime for this Liftoff session")
+    parser.add_argument("--runtime-override", type=Path, help="run a compatible development runtime for this Starfall session")
     parser.add_argument("--portable-kit", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     sharp_windows()

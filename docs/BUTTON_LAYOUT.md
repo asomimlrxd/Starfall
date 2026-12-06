@@ -20,7 +20,7 @@ The hooks target game update 1.0.5. Rebuild the runtime **and regenerate the gam
 code module** with this checkout's `switchrecomp.py`. Both icon lookups use
 `CALLDYN`, including tail calls. Before installing the hooks, the runtime verifies
 the game build and instruction signatures. The icon hooks also check the module's
-`swr_dynamic_calls` export. Liftoff requires a matching module at startup, so
+`swr_dynamic_calls` export. Starfall requires a matching module at startup, so
 existing installations need a one-time recompilation.
 
 The dedicated `runtime/orbitals_buttons.c` API is independent of gyro. Its private

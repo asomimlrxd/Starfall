@@ -15,7 +15,7 @@ settings, unchanged.
   A scalability group is a *game setting*, which outranks the Switch 2 device profile's console variables.
 - **Aspect ratio** under **Settings → Graphics → Display** filters the **TV resolution** list by **16:9**, **21:9** or **32:9**.
   Switching formats selects the closest available height. TV resolution sets the game's swap chain, HUD, text and final composite
-  in TV mode. Liftoff saves the resolution with the active profile and writes it to the session's `Orbitals.ini`.
+  in TV mode. Starfall saves the resolution with the active profile and writes it to the session's `Orbitals.ini`.
   For direct launches, `display_resolution` accepts `0` (1920×1080), `1440` (2560×1440), `1620` (2880×1620), `1800` (3200×1800),
   `2160` (3840×2160), and the experimental widescreen modes `2560x1080`, `3440x1440`, `3840x1080` and `5120x1440`.
   Use a matching **Window size** or **Borderless** on a monitor of the same format.

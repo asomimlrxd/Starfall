@@ -1,14 +1,28 @@
-# Changelog — Liftoff (Orbitals PC Recomp)
+# Changelog — Starfall (Orbitals PC)
 
-The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
+Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
+version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
-## v0.1.7.1
+## Starfall v0.1.0
+
+The first release of Starfall, built on Liftoff v0.1.7.1.
+
+- A launcher of its own: Starfall's look in the game's colours, a title screen with a seat for each player (plug in a second
+  controller and player 2 takes it), and a new screen for recompiling and preparing shaders.
+- A smoother frame rate: the graphics replay is recorded by worker threads, new graphics pipelines are made in the background
+  instead of stopping the frame, and the hottest vector and floating-point instructions run faster. 60 FPS is still experimental.
+- The game keeps running when minimized instead of freezing after a while.
+- Esc opens an in-game menu: Resume, Credits and Quit game.
+- Faster builds on Windows: Clang by default, and a runtime update keeps a module built for your processor (a quick update).
+- RecompLauncher's settings read "Starfall profile".
+
+## Liftoff v0.1.7.1
 
 - Windows setup checks the destination for permissions, locks and directory rename support before recompiling. Liftoff and RecompLauncher keep the staged game code and compiler cache when finalization fails. Close any apps using the folder and retry with the same source, destination and compiler. [#50](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/50)
 - Windows setup checks directory junctions before compiling. If the check fails, move the kit and installation folder to a writable local NTFS drive. [#52](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/52)
 - On Linux and Steam Deck, Easy Setup and Liftoff install .NET 10 and SPIRV-Tools locally without `sudo`. Setup uses Zig if GCC is unavailable. The Linux archive and AppImage support Quick Update from v0.1.7 with compatible game code, saves and shader caches.
 
-## v0.1.7
+## Liftoff v0.1.7
 
 v0.1.7 fixes the Deep Matter Caves door, makes the game's floating-point maths match the console's, adds field of view and a real ultrawide
 camera, and cuts the time the game code takes to recompile. Game update 1.0.5 only. The game code is recompiled once after updating.
@@ -63,13 +77,13 @@ camera, and cuts the time the game code takes to recompile. Game update 1.0.5 on
 - Where an AMD GPU stopped is recorded in stall and device-lost reports (VK_AMD_buffer_marker), for [#35](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/35).
 - Guest threads are named "guest N" for profilers; audio output reopens the default device when the backend stalls, and logs show the device format, queue depth and underruns.
 
-## v0.1.6
+## Liftoff v0.1.6
 
 Liftoff adds quick updates, base-game installation from mixed NUP archives, portable profiles, new controller layouts and Windows gyro aiming.
 TV mode adds high-resolution and experimental ultrawide output through 5120×1440. The runtime includes rendering fixes for NVIDIA and
 RADV RDNA1, as well as a fix for long RomFS paths when launching through RecompLauncher or Quiver on Windows. [Release notes](docs/RELEASE_NOTES_v0.1.6.md)
 
-## v0.1.5 — first public release
+## Liftoff v0.1.5 — first public release
 
 The first release in the public repository. It gathers the private developer previews v0.1.5-preview.1 to .3 on top of v0.1.0;
 details in [docs/RELEASE_NOTES_v0.1.5.md](docs/RELEASE_NOTES_v0.1.5.md).
@@ -87,14 +101,14 @@ details in [docs/RELEASE_NOTES_v0.1.5.md](docs/RELEASE_NOTES_v0.1.5.md).
 
 The entries below are the private history before v0.1.5.
 
-## v0.1.0 — Private Developer Preview
+## Liftoff v0.1.0 — Private Developer Preview
 
 - Includes the RC4 runtime, launcher, installer and AOT function discovery.
 - Adds optional offline shader prewarm for existing NVN2 captures. It verifies capture keys, validates SPIR-V, reuses verified cache entries and reports progress as JSON. [Offline shader prewarm](docs/SHADER_PREWARM.md)
 - 30 FPS is recommended. 60 FPS is experimental. First-session shader pauses, graphics differences and Linux or Steam Deck limitations remain possible. Network play is unavailable. [Known issues](KNOWN_ISSUES.md)
 - The planned GitHub distribution is a prerelease in the private repository. The archives contain the runtime, launcher and tools. Installation requires the player's own game data. [Building and installation](BUILDING.md)
 
-## v0.1.0-rc4 — Private Release Candidate (2026-11-23)
+## Liftoff v0.1.0-rc4 — Private Release Candidate (2026-11-23)
 
 - The recompiler discovers more native entry points from packed relative relocations in the game executable, before the first launch.
 - A transient Windows file lock can be retried by the live shader translator. The retry keeps the original shader and cache format.
@@ -103,7 +117,7 @@ The entries below are the private history before v0.1.5.
 - Existing Windows installations can rebuild the game module with `-RebuildCode`.
 
 
-## v0.1.0-rc3 — Private Release Candidate (2026-11-23)
+## Liftoff v0.1.0-rc3 — Private Release Candidate (2026-11-23)
 
 - The launcher's **Controls** tab lists gamepads, saves the keyboard and mouse player, and configures the mouse camera and sensitivity per profile.
 - Both players can receive rumble on compatible controllers. The runtime converts Switch HD Rumble commands to PC motor intensities.
@@ -111,7 +125,7 @@ The entries below are the private history before v0.1.5.
 - Mouse camera and trigger clicks work through the desktop backends. F2 toggles capture during play.
 
 
-## v0.1.0-rc2 — Private Release Candidate (2026-11-23)
+## Liftoff v0.1.0-rc2 — Private Release Candidate (2026-11-23)
 
 - Linux x86-64 can install from ExeFS and RomFS in the launcher with a native GCC build and the runtime included in the archive.
 - The launcher opens the signed-in GitHub release page for private previews and offers separate scene and output resolutions.
@@ -121,7 +135,7 @@ The entries below are the private history before v0.1.5.
 - Windows audio output retains packet deadlines when a busy CPU delays a wakeup.
 
 
-## v0.1.0-rc1 — Private Release Candidate (2026-11-22)
+## Liftoff v0.1.0-rc1 — Private Release Candidate (2026-11-22)
 
 The candidate for v0.1.0, for a fresh-install test on other PCs. Everything below under v0.1.0, plus:
 
@@ -136,7 +150,7 @@ The candidate for v0.1.0, for a fresh-install test on other PCs. Everything belo
 - The French development logs and the first PC settings prototype leave the public tree; their findings are in
   docs/DEVELOPMENT_NOTES.md.
 
-## Developer Preview baseline before RC1
+## Liftoff Developer Preview baseline before RC1
 
 These are the features and measurements that preceded the release candidates. [Known issues](KNOWN_ISSUES.md)
 
