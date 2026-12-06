@@ -306,7 +306,7 @@ class RecompLauncherTest(unittest.TestCase):
         profiles.update_active(settings=profiles.settings | {"button_layout": "PlayStation"})
         manifest = json.loads((core.REPO / "recomplauncher.json").read_text(encoding="utf-8"))
         setting = next(row for row in manifest["settings"] if row["id"] == "button_layout")
-        values = {"Liftoff profile": "playstation", "Nintendo": None, "Xbox": "xbox", "PlayStation": "playstation"}
+        values = {"Starfall profile": "playstation", "Nintendo": None, "Xbox": "xbox", "PlayStation": "playstation"}
         self.assertEqual({choice["label"] for choice in setting["choices"]}, values.keys())
         popen = subprocess.Popen
         sessions = []
