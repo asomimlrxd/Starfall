@@ -1033,20 +1033,33 @@ def run_shader_tool(task, args, timeout, env, on_progress):
     return code, events, error
 
 
-def linux_shader_deps(profiles, tools, env, on_progress=lambda event: None, task=None):
-    """Linux (SteamOS included): the .NET runtime, SPIRV-Tools and a C++ compiler for the decoder in the launcher's private folder
-    (tools/nxshader/nxs_deps.py: official downloads checked by digest, nothing installed on the system; kept for later runs, which are
-    then offline). Returns env with them and the compiler path."""
-    args = [sys.executable, "-B", str(tools / "nxs_deps.py"), "--dest", str(profiles.root / "tools" / "shader-deps")]
+def linux_dependencies(local, components, env, on_progress=lambda event: None, task=None):
+    """Provision the selected Linux tools in the launcher's persistent data folder."""
+    script = REPO / "tools/nxshader/nxs_deps.py"
+    args = [sys.executable, "-B", str(script), "--dest", str(Path(local) / "tools/shader-deps"),
+            "--only", ",".join(components)]
     code, events, error = run_shader_tool(task or Task(), args, 3600, env, on_progress)
     ready = next((event for event in events if event.get("phase") == "deps_ready"), None)
     if code or not ready:
         last = events[-1] if events else {}
-        raise LauncherError("The shader tools could not be set up: " + str(last.get("error") or error or f"exit {code}"))
+        raise LauncherError("The local Linux tools could not be set up: " + str(last.get("error") or error or f"exit {code}"))
+    return ready
+
+
+def linux_kit_zig():
+    zig = REPO / "tools/linux-cross/zig-x86_64-linux-0.15.2/zig"
+    return zig if os.access(zig, os.X_OK) else None
+
+
+def linux_shader_environment(local, env, on_progress=lambda event: None, task=None, *, decoder=False):
+    zig = linux_kit_zig() if decoder else None
+    components = ("dotnet", "spirv", "zig") if decoder and zig is None else ("dotnet", "spirv")
+    ready = linux_dependencies(local, components, env, on_progress, task)
     dotnet = Path(ready["dotnet"]).parent
     env = dict(env, DOTNET_ROOT=str(dotnet), NXSHADER_TOOLS=ready["spirv_tools"],
                PATH=os.pathsep.join((str(dotnet), ready["spirv_tools"], env.get("PATH", ""))))
-    return env, ready["cxx"]
+    env.setdefault("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1")
+    return env, ready.get("cxx") or zig
 
 
 def shader_decoder(profiles, tools, env, on_progress=lambda event: None, cxx=None, task=None):
@@ -1096,7 +1109,9 @@ def prepare_shaders(game, profiles, on_progress=lambda event: None, task=None):
     env = add_shader_toolchain(game, {key: value for key, value in os.environ.items() if not key.startswith(("SWR_", "NXRT_"))})
     cxx = None
     if not WINDOWS:
-        env, cxx = linux_shader_deps(profiles, tools, env, on_progress, task)
+        decoder = profiles.root / "tools/kraken/libooz_kraken.so"
+        needs_decoder = not (decoder.is_file() and decoder.stat().st_size)
+        env, cxx = linux_shader_environment(profiles.root, env, on_progress, task, decoder=needs_decoder)
     decoder = shader_decoder(profiles, tools, env, on_progress, cxx, task)
     dotnet = Path(env["DOTNET_ROOT"]) / ("dotnet.exe" if WINDOWS else "dotnet") if env.get("DOTNET_ROOT") else Path("dotnet")
     cache = shader_cache_root(game, profiles)
@@ -1417,61 +1432,14 @@ def install_jobs():
     return jobs
 
 
-# The Linux packages that provide what setup needs, per package manager (tools/build-orbitals-linux.sh)
-LINUX_PACKAGES = {
-    "apt": ("sudo apt install", {"gcc": "build-essential", "spirv-val": "spirv-tools", "spirv-opt": "spirv-tools", ".NET 10 runtime": "dotnet-runtime-10.0"}),
-    "dnf": ("sudo dnf install", {"gcc": "gcc", "spirv-val": "spirv-tools", "spirv-opt": "spirv-tools", ".NET 10 runtime": "dotnet-runtime-10.0"}),
-    "pacman": ("sudo pacman -S --needed", {"gcc": "base-devel", "spirv-val": "spirv-tools", "spirv-opt": "spirv-tools", ".NET 10 runtime": "dotnet-runtime"}),
-    "zypper": ("sudo zypper install", {"gcc": "gcc", "spirv-val": "spirv-tools", "spirv-opt": "spirv-tools", ".NET 10 runtime": "dotnet-runtime-10.0"}),
-}
-
-
-def linux_family(os_release=Path("/etc/os-release")):
-    """The package manager of this distribution from /etc/os-release (ID, ID_LIKE), or None."""
-    try:
-        text = os_release.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    ids = " ".join(m[1].strip('"').lower() for m in re.finditer(r"(?m)^(?:ID|ID_LIKE)=(.*)$", text))
-    for words, family in (("debian ubuntu linuxmint pop elementary zorin", "apt"), ("fedora rhel centos nobara", "dnf"),
-                          ("arch manjaro endeavouros cachyos garuda steamos", "pacman"), ("suse opensuse", "zypper")):
-        if any(w in ids.split() for w in words.split()):
-            return family
-    return None
-
-
-def linux_deps_error(missing, family=None):
-    """A LauncherError naming the missing tools and, when the distribution is known, the command that installs them (copied)."""
-    family = family if family is not None else linux_family()
-    text = f"Orbitals setup needs: {', '.join(missing)}."
-    if family in LINUX_PACKAGES:
-        cmd, names = LINUX_PACKAGES[family]
-        packages = sorted({names.get(m, m) for m in missing})
-        command = f"{cmd} {' '.join(packages)}"
-        note = ("\n\nOn some distributions .NET 10 comes from Microsoft's repository: "
-                "https://learn.microsoft.com/dotnet/core/install/linux") if ".NET 10 runtime" in missing else ""
-        return LauncherError(f"{text}\n\nInstall them with (copied to the clipboard):\n{command}{note}\n\nThen choose Install again. "
-                             "A Vulkan driver for your GPU is needed too (BUILDING.md).", copy=command)
-    return LauncherError(f"{text}\n\nInstall them with your distribution's packages (gcc, spirv-tools, the .NET 10 runtime), "
-                         "then choose Install again. See BUILDING.md.")
-
-
-def linux_install_command(game_data, install_dir, game_dir=None, clang=False):
+def linux_install_command(game_data, install_dir, game_dir=None):
     script = REPO / "tools/build-orbitals-linux.sh"
     if not script.is_file():
         raise LauncherError("tools/build-orbitals-linux.sh is missing. Extract the full Linux archive.")
-    tools = {name: shutil.which(name) for name in (("bash", "dotnet", "spirv-val", "spirv-opt") if clang else ("bash", "gcc", "dotnet", "spirv-val", "spirv-opt"))}   # Clang (zig) replaces GCC
-    missing = [name for name, path in tools.items() if not path]
-    if tools["dotnet"]:
-        try:
-            dotnet = subprocess.run([tools["dotnet"], "--list-runtimes"], capture_output=True, text=True, timeout=8)
-        except (OSError, subprocess.TimeoutExpired) as err:
-            raise LauncherError("Cannot check the .NET runtime. Run 'dotnet --list-runtimes' and check BUILDING.md.") from err
-        if dotnet.returncode or not re.search(r"(?m)^Microsoft\.NETCore\.App 10\.", dotnet.stdout):
-            missing.append(".NET 10 runtime")
-    if missing:
-        raise linux_deps_error(missing)
-    return [tools["bash"], str(script), str(game_data), str(game_dir or install_dir / "Orbitals"), str(install_jobs())]
+    bash = shutil.which("bash")
+    if not bash:
+        raise LauncherError("Orbitals setup needs Bash.")
+    return [bash, str(script), str(game_data), str(game_dir or install_dir / "Orbitals"), str(install_jobs())]
 
 
 SOURCE_NEEDS = ("exefs/main", "exefs/main.npdm", "romfs")
@@ -1487,7 +1455,7 @@ def setup_log(install_dir=None):
 
 
 def install_from_files(game_data, install_dir=None, on_progress=lambda step, total, text: None, command=None, rebuild=False,
-                       *, game_dir=None, object_cache=None, cflags=(), task=None, clang=None):
+                       *, game_dir=None, object_cache=None, cflags=(), task=None, clang=None, local=None):
     """Build from the player's ExeFS and RomFS and record progress in setup.log. `command` supplies a test installer.
     rebuild: recompile the game code even where a compiled one is already there (an update in place).
     clang: None = Clang (zig cc, -O1) on Windows, the fast build; False = GCC -O2."""
@@ -1499,6 +1467,7 @@ def install_from_files(game_data, install_dir=None, on_progress=lambda step, tot
     check_game_version(game_data / "exefs")
     install_dir = Path(install_dir or REPO / "games").resolve()
     game_dir = Path(game_dir).resolve() if game_dir is not None else install_dir / "Orbitals"
+    native_linux = command is None and not WINDOWS and sys.platform.startswith("linux")
     if command is None:
         if WINDOWS:
             script = REPO / "tools/release/setup-windows.ps1"
@@ -1514,16 +1483,29 @@ def install_from_files(game_data, install_dir=None, on_progress=lambda step, tot
             if clang:
                 command[-2:-2] = ["-Clang"]
         elif sys.platform.startswith("linux"):
-            command = linux_install_command(game_data, install_dir, game_dir, clang=clang)
+            command = linux_install_command(game_data, install_dir, game_dir)
         else:
             raise LauncherError("Orbitals setup supports Windows and Linux x86-64.")
     install_dir.mkdir(parents=True, exist_ok=True)
     log_path = setup_log(install_dir)
-    LOG.info("event=install_start jobs=%s compiler=%s", command[-1], "clang" if clang else "gcc")
     env = dict(os.environ, ORBITALS_PYTHON=sys.executable)
     env.pop("ORBITALS_CLANG", None)
-    if clang and not WINDOWS:   # tools/build-orbitals-linux.sh: the game code with Clang (zig cc)
-        env["ORBITALS_CLANG"] = "1"
+    if native_linux:
+        env.pop("ORBITALS_ZIG", None)
+        clang = clang or not shutil.which("gcc")
+        components = ["dotnet", "spirv"]
+        zig = linux_kit_zig() if clang else None
+        if clang and zig is None:
+            components.append("zig")
+
+        def progress(event):
+            if event.get("phase") == "deps":
+                on_progress(1, SETUP_STEPS, f"Local tools: {event['component']} ({event['status']})")
+
+        ready = linux_dependencies(local or data_home(), components, env, progress, task)
+        if clang:
+            env.update(ORBITALS_CLANG="1", ORBITALS_ZIG=str(zig or ready["cxx"]))
+    LOG.info("event=install_start jobs=%s compiler=%s", command[-1], "clang" if clang else "gcc")
     if object_cache is not None:
         env.update(ORBITALS_OBJECT_CACHE=str(object_cache), ORBITALS_NO_COPY_DATA="1")
     env.pop("SWR_CFLAGS", None)
@@ -1585,6 +1567,102 @@ def inspect_install_destination(path):
         raise LauncherError(OCCUPIED_INSTALL_DIR) from error
 
 
+class InstallFinalizationError(LauncherError):
+    def __init__(self, destination, work, error):
+        super().__init__(f"Could not finish installing to {destination}. {error}\n\n"
+                         f"Setup work is saved in {work}. Close Orbitals and any apps using the folder. "
+                         "Make sure the destination is writable and clear any new files from it after backing them up. "
+                         "Retry with the same game source, compiler and destination to reuse the compiled code.")
+
+
+@contextmanager
+def install_workspace(destination, prefix, identity=None):
+    if identity is None:
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=destination.parent) as work:
+            yield Path(work)
+        return
+    receipt = json_bytes([str(destination), *identity])
+    work = destination.parent / (prefix + hashlib.sha256(receipt).hexdigest()[:20])
+    marker = work / "inputs.json"
+    keep = False
+    try:
+        work.mkdir()
+    except FileExistsError:
+        if not stat.S_ISDIR(safe_entry(work).st_mode):
+            raise LauncherError(f"Setup cannot reuse {work}. Move that folder aside before retrying.")
+        try:
+            with read_local(work, Path(marker.name)) as saved:
+                matches = saved.read(len(receipt) + 1) == receipt
+        except FileNotFoundError:
+            matches = False
+        if not matches:
+            raise LauncherError(f"Setup cannot reuse {work}. Move that folder aside before retrying.")
+        keep = True  # a failed retry must also keep the earlier build
+    else:
+        try:
+            marker.write_bytes(receipt)
+        except OSError:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+    try:
+        yield work
+    except InstallFinalizationError:
+        keep = True
+        raise
+    else:
+        keep = False
+    finally:
+        if not keep:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def rename_installation(source, destination, *, windows=None):
+    # Antivirus and indexing software can briefly lock a newly built directory.
+    if windows is None:
+        windows = WINDOWS
+    for attempt in range(5):
+        try:
+            source.rename(destination)
+            return
+        except OSError as error:
+            if not windows or getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 4:
+                raise
+            time.sleep(0.25)
+
+
+def check_windows_delete_access(path):
+    """Ask Windows for the access a rename needs, without moving or deleting the selected path."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_file = kernel.CreateFileW
+    open_file.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                          wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    open_file.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # DELETE, share read/write/delete, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS (directories).
+    handle = open_file(str(path), 0x10000, 7, None, 3, 0x02000000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        error = ctypes.get_last_error()
+        raise OSError(0, ctypes.FormatError(error).strip(), str(path), error)
+    kernel.CloseHandle(handle)
+
+
+def windows_install_preflight(destination, work, existing=()):
+    """Probe a move from staging into the final parent on the actual volume."""
+    try:
+        for path in existing:
+            check_windows_delete_access(path)
+        probe_target = destination.parent / (".orbitals-probe-" + uuid4().hex)
+        with tempfile.TemporaryDirectory(dir=work) as probe:
+            rename_installation(Path(probe), probe_target)
+            probe_target.rmdir()
+    except OSError as error:
+        raise LauncherError(f"Windows could not prepare {destination} for installation. Close Orbitals and any apps "
+                            f"using the folder, or choose a writable folder on a local NTFS drive.\n\n{error}") from error
+
+
 def publish_installation(stage, destination, empty_directory):
     """Publish on the destination volume, replacing only the same empty directory selected by the player."""
     removed = False
@@ -1600,10 +1678,13 @@ def publish_installation(stage, destination, empty_directory):
             raise
         removed = True
     try:
-        stage.rename(destination)
+        rename_installation(stage, destination)
     except OSError:
         if removed:
-            destination.mkdir(exist_ok=True)
+            try:
+                destination.mkdir(exist_ok=True)
+            except OSError:
+                LOG.warning("event=install_empty_directory_restore_failed path=%s", destination, exc_info=True)
         raise
 
 
@@ -1667,30 +1748,63 @@ def stage_install(source, destination=None, *, from_nup=False, install_dir=None,
             raise LauncherError("Choose a readable .nup file.")
         if not from_nup and (destination.is_relative_to(source) or source.is_relative_to(destination)):
             raise LauncherError("Choose a different folder for the installation and the extracted game files.")
-        with instance_lock(install_dir), tempfile.TemporaryDirectory(prefix=".orbitals-stage-", dir=destination.parent) as work:
-            if empty_directory is not None:
-                with tempfile.TemporaryFile(dir=destination):
-                    pass  # check write access to the selected folder before running the build
-            stage = Path(work) / "Orbitals"
-            stage.mkdir()
-            custom = destination != default
-            shader_source = REPO / "tools/nxshader"
-            if custom and shader_source.is_dir():
-                link_directory(stage / "nxshader", shader_source)
-            game_data = source
+        identity = None
+        if WINDOWS:
+            identity = [str(REPO), VERSION, str(install_dir), str(source), from_nup, clang]
             if from_nup:
-                game_data = stage / DATA
-                extract_install_data(source, game_data, local, on_extract, task)
-                if task:
-                    task.finish_without_stop("NUP extraction stopped. The temporary data was removed. Choose Install to start again.")
-            if reuse_game:
-                copy_compatible_module(reuse_game, game_data, stage)
-            staged_game = install_from_files(game_data, install_dir, on_progress, game_dir=stage, clang=clang)
-            if custom and WINDOWS:
-                for name, target in (("toolchain", install_dir / "toolchain"), ("python", REPO / "python")):
-                    if target.is_dir():
-                        link_directory(stage / name, target)
-            publish_installation(stage, destination, empty_directory)
+                info = source.stat()
+                identity.extend((info.st_ino, info.st_size, info.st_mtime_ns))
+        with instance_lock(install_dir), install_workspace(destination, ".orbitals-stage-", identity) as work:
+            stage = work / "Orbitals"
+            staged_game = None
+            try:
+                if empty_directory is not None:
+                    with tempfile.TemporaryFile(dir=destination):
+                        pass  # check write access to the selected folder before running the build
+                if WINDOWS:
+                    windows_install_preflight(destination, work, [destination] if empty_directory is not None else [])
+                    # Code updates and game-data repairs also need local junctions on this volume.
+                    for folder in (work, install_dir):
+                        with tempfile.TemporaryDirectory(dir=folder) as probe:
+                            try:
+                                link_directory(Path(probe) / "junction", folder)
+                            except LauncherError as error:
+                                raise LauncherError(f"Windows setup cannot create a junction in {folder}. "
+                                                    "Move the kit and installation folder to a writable local NTFS drive.") from error
+                stage.mkdir(exist_ok=True)
+                if not stat.S_ISDIR(safe_entry(stage).st_mode):
+                    raise LauncherError(f"Setup cannot use {stage}.")
+                custom = destination != default
+                shader_source = REPO / "tools/nxshader"
+                if custom and shader_source.is_dir() and not (stage / "nxshader").exists():
+                    link_directory(stage / "nxshader", shader_source)
+                game_data = source
+                if from_nup:
+                    game_data = stage / DATA
+                    if not (work / "extracted").is_file():
+                        if WINDOWS and os.path.lexists(game_data):
+                            # An interrupted extraction can leave incomplete data in this workspace.
+                            if not stat.S_ISDIR(safe_entry(game_data).st_mode):
+                                raise LauncherError(f"Setup cannot use {game_data}.")
+                            shutil.rmtree(game_data)
+                        extract_install_data(source, game_data, local, on_extract, task)
+                        if WINDOWS:
+                            (work / "extracted").touch()
+                    if task:
+                        task.finish_without_stop("NUP extraction stopped. The temporary data was removed. Choose Install to start again.")
+                if reuse_game and not (stage / MODULE).exists():
+                    copy_compatible_module(reuse_game, game_data, stage)
+                staged_game = install_from_files(game_data, install_dir, on_progress, game_dir=stage, clang=clang, local=local)
+                if custom and WINDOWS:
+                    for name, target in (("toolchain", install_dir / "toolchain"), ("python", REPO / "python")):
+                        if target.is_dir() and not (stage / name).exists():
+                            link_directory(stage / name, target)
+                publish_installation(stage, destination, empty_directory)
+            except (OSError, LauncherError) as error:
+                if WINDOWS and (staged_game is not None or (stage / "Orbitals_code.build.json").is_file()
+                                or any((stage / "Orbitals_build/objects-v1").glob("*.o"))):
+                    raise InstallFinalizationError(destination, work, error) from error
+                raise
             LOG.info("event=install_published source_kind=%s exefs_main_build_id=%s",
                      "nup" if from_nup else "folder", staged_game.ids["main"])
             try:
@@ -1767,6 +1881,8 @@ def launch(game, profiles, *, overrides=None, run=None, runtime_override=None):
             code_update.assert_launchable(game, runtime=run / EXE)
             LOG.info("event=runtime_override")
         args, env = launch_options(game, run, cache, settings)
+        if not WINDOWS and (run / "nxshader").is_dir():
+            env, _ = linux_shader_environment(profiles.root, env)
         seed_cache(game, cache)
         cache.mkdir(parents=True, exist_ok=True)
         ini = game.root / "Orbitals.ini"

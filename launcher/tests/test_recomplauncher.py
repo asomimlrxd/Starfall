@@ -68,7 +68,7 @@ class RecompLauncherTest(unittest.TestCase):
                                                 title_ids=(title + 0x800, title)))
             return updated_main
 
-        def compile_fixture(data, install_dir, on_progress, *, game_dir, clang):
+        def compile_fixture(data, install_dir, on_progress, *, game_dir, clang, local=None):
             self.assertEqual(data, game_dir / core.DATA)
             self.assertEqual((data / "exefs/main").read_bytes(), updated_main)
             self.assertEqual((data / "romfs/update.txt").read_bytes(), expected)
@@ -277,6 +277,27 @@ class RecompLauncherTest(unittest.TestCase):
         wait.assert_called_once()
         self.assertTrue((self.game / managed.BUILD).is_file())
 
+    @unittest.skipUnless(core.WINDOWS, "Windows installation recovery")
+    def test_prepare_keeps_the_build_when_final_publication_is_denied(self):
+        self.prepare_fixture()
+        old_save = self.game / core.DATA / "save" / "progress"
+        old_save.parent.mkdir()
+        old_save.write_bytes(b"first save")
+        # A different source needs a full staged installation instead of Quick Update.
+        new_source = build_fixture(self.root / "replacement copy")
+        with patch.object(managed, "stage_install", side_effect=self.install_fixture) as install:
+            with patch.object(managed, "publish", side_effect=PermissionError("Sharing violation")):
+                code, out = self.run_managed("--prepare", f"--game={new_source}")
+            self.assertEqual(code, 1, out)
+            self.assertIn("Setup work is saved", out)
+            self.assertEqual(old_save.read_bytes(), b"first save")
+            old_save.write_bytes(b"latest save")
+            code, out = self.run_managed("--prepare", f"--game={new_source}")
+        self.assertEqual(code, 0, out)
+        install.assert_called_once()
+        self.assertEqual(old_save.read_bytes(), b"latest save")
+        self.assertEqual(list(self.game.parent.glob(".orbitals-prepare-*")), [])
+
     def test_button_layout_manifest_choices_apply_to_both_frontends_for_one_session(self):
         self.prepare_fixture()
         with (self.game / core.EXE).open("ab") as exe:
@@ -293,16 +314,22 @@ class RecompLauncherTest(unittest.TestCase):
         def stand_in(args, **kwargs):
             if Path(args[0]).name != core.EXE:
                 return popen(args, **kwargs)
+            if not core.WINDOWS:
+                self.assertEqual(kwargs["env"]["DOTNET_ROOT"], str(self.local / "dotnet10"))
             run = kwargs["cwd"]
             sessions.append(run)
             (run / "Orbitals.log").write_text("Fixture", encoding="utf-8")
             return SimpleNamespace(pid=1, wait=lambda: 0)
+
+        def shader_env(local, env):
+            return dict(env, DOTNET_ROOT=str(local / "dotnet10")), None
 
         for frontend, version in (("RecompLauncher", "test"), ("Quiver", "")):
             for choice in setting["choices"]:
                 with self.subTest(frontend=frontend, choice=choice["label"]), \
                         patch.dict(os.environ, {"RECOMPLAUNCHER_VERSION": version}), \
                         patch.object(managed.code_update, "kit_differs", return_value=False), \
+                        patch.object(core, "linux_shader_environment", side_effect=shader_env), \
                         patch.object(core.subprocess, "Popen", side_effect=stand_in):
                     sessions.clear()
                     code, out = self.run_managed("--play", *choice["args"])

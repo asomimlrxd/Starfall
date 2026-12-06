@@ -84,9 +84,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--ref', default='public/v0.1.0'); ap.add_argument('--version', default='0.1.0'); ap.add_argument('--out', required=True)
     ap.add_argument('--windows-runtime'); ap.add_argument('--linux-runtime'); ap.add_argument('--sdl3')
+    ap.add_argument('--name', default='OrbitalsPCRecomp', help='the archive names: <name>-<version>-...')
     a = ap.parse_args()
     commit = git('rev-parse', a.ref).decode().strip(); short = commit[:7]
-    prefix = f'OrbitalsPCRecomp-{a.version}/'
+    prefix = f'{a.name}-{a.version}/'
     os.makedirs(a.out, exist_ok=True)
     src = source_files(a.ref)
     contents = {path: data for path, _, data in src}
@@ -124,7 +125,7 @@ def main():
                                           'license': THIRD.get(f, (None, 'see LICENSE.txt / NOTICE.txt / the file\'s own header'))[1]} for f, _, d in sorted(files)]
 
     outs = []
-    n = f'OrbitalsPCRecomp-{a.version}-source'
+    n = f'{a.name}-{a.version}-source'
     outs += [write_zip(n + '.zip', src), write_tgz(n + '.tar.gz', src)]; record(n + '.zip', src); record(n + '.tar.gz', src)
     if a.windows_runtime:
         extra = [('bin/runtime_win64_win32.exe', 0o755, open(a.windows_runtime, 'rb').read())]
@@ -134,12 +135,12 @@ def main():
             if os.path.isfile(lic): extra.append(('bin/SDL3-LICENSE.txt', 0o644, open(lic, 'rb').read()))
         files = platform_files(src, ['Orbitals-Launcher.bat'], ['Orbitals.exe', 'Orbitals_code.dll']) + extra
         audit('the Windows kit', files)
-        nm = f'OrbitalsPCRecomp-{a.version}-windows-x64.zip'; outs.append(write_zip(nm, files)); record(nm, files)
+        nm = f'{a.name}-{a.version}-windows-x64.zip'; outs.append(write_zip(nm, files)); record(nm, files)
     if a.linux_runtime:
         files = platform_files(src, ['AppRun', 'Orbitals-Launcher.sh', 'OrbitalsPCRecomp-x86_64.AppImage'], ['Orbitals', 'Orbitals_code.so'])
         files.append(('bin/runtime_linux_x11', 0o755, open(a.linux_runtime, 'rb').read()))
         audit('the Linux kit', files)
-        nm = f'OrbitalsPCRecomp-{a.version}-linux-x64.tar.gz'; outs.append(write_tgz(nm, files)); record(nm, files)
+        nm = f'{a.name}-{a.version}-linux-x64.tar.gz'; outs.append(write_tgz(nm, files)); record(nm, files)
     json.dump(manifest, open(os.path.join(a.out, 'MANIFEST.json'), 'w'), indent=1)
     with open(os.path.join(a.out, 'SHA256SUMS.txt'), 'w', newline='\n') as f:
         for p in outs + [os.path.join(a.out, 'MANIFEST.json')]:

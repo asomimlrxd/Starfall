@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from . import VERSION, code_update, core, cpu_level, desktop, dialogs
+from . import RELEASE, VERSION, code_update, core, cpu_level, desktop, dialogs
 from .core import (DEFAULT_SETTINGS, LOG, REPO, WINDOWS, InstallationLinksMissing, LauncherError, NupProgress,
                    Profiles, check_update, detect_installation, download_update, finish_session, game_source, game_supported, UNSUPPORTED_GAME_TEXT,
                    inspect_install_destination, install_fraction, installation, json_bytes, latest_run, launch,
@@ -161,7 +161,7 @@ class Launcher:
 
     def keys_line(self):
         pads = self.pad_names and wanted(self.profiles.data.get("pad_navigation", "auto"))
-        return ("A: choose  ·  Start: play" if pads else "Arrows, Enter: choose  ·  F11: full screen") + f"  ·  v{VERSION}"
+        return ("A: choose  ·  Start: play" if pads else "Arrows, Enter: choose  ·  F11: full screen") + f"  ·  v{RELEASE}"
 
     def title_screen(self):
         return next((w for w in self.page.winfo_children() if isinstance(w, TitleScreen)), None) if self.active_page == "Home" else None
@@ -335,7 +335,7 @@ class Launcher:
                     then()
 
             self.background(choice + "…", lambda: code_update.apply(
-                game, choice, on_progress=lambda s, n, t: self.events.put(("progress", (s, n, t)))),
+                game, choice, local=self.local, on_progress=lambda s, n, t: self.events.put(("progress", (s, n, t)))),
                 done, demo="RECOMPILING ORBITALS" if compile_needed else None, retry=self.recompile_game)
 
         self.background("Checking the installed game code…", lambda: code_update.plan(game), offer)
@@ -408,7 +408,7 @@ class Launcher:
             return
         clang = compiler == 0
         self.background("Optimizing the compiled game…", lambda: code_update.apply(
-            game, code_update.RECOMPILE, cpu_flags=flags, task=self.task, clang=clang,
+            game, code_update.RECOMPILE, cpu_flags=flags, task=self.task, clang=clang, local=self.local,
             on_progress=lambda s, n, t: self.events.put(("progress", (s, n, t)))),
             done, demo="RECOMPILING ORBITALS", retry=self.optimize_game, stoppable=True)
 

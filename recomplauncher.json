@@ -28,7 +28,7 @@
         "id": "clang",
         "label": "Compile with Clang",
         "default": false,
-        "note": "Clang is already the default on Windows. Zig is downloaded on first use.",
+        "note": "Clang is already the default on Windows. Zig is downloaded on first use. Linux also uses Zig automatically when GCC is unavailable.",
         "args": ["--compiler=clang"]
       },
       {
