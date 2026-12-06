@@ -750,7 +750,9 @@ class DemoScreenTest(unittest.TestCase):
         self.addCleanup(gc.collect)
         self.addCleanup(root.destroy)
         root.geometry("900x500")
+        from launcher import paint
         from launcher.demo import DemoScreen, style_for
+        paint.use(root)   # as look.theme does in the app: pictures belong to this Tk, not one an earlier test destroyed
         self.assertEqual([style_for(t) for t in ("RECOMPILING ORBITALS", "PREPARING SHADERS", "DOWNLOADING UPDATE")],
                          ["code", "shader", "stars"])
         for title in ("RECOMPILING ORBITALS", "PREPARING SHADERS", "DOWNLOADING UPDATE"):

@@ -1304,12 +1304,15 @@ fail:
     return NULL;
 }
 
+_Atomic uint64_t g_t_shmake;   // time spent making shaders at first use (vk_replay.c's slow frame line)
 static vks_shader *get_l(const nxs_shader *n) {   // g_shl held
     vks_shader *s = vk_hm_get(&g_sh, n->key);
     if (s == &g_failed_mark) return NULL;
     if (!s) {
         const char *why = NULL;
+        uint64_t t0 = now_ns();
         s = vksh_make(n->key, n->spv, n->spv_size, n->json, n->json_size, &why);
+        atomic_fetch_add(&g_t_shmake, now_ns() - t0);
         if (!s) { g_failed++; VKRED("shader %s cannot be used: %s; its draws are skipped", n->key, why ? why : "?"); vk_hm_put(&g_sh, n->key, &g_failed_mark); return NULL; }
         g_loaded++;
         vk_hm_put(&g_sh, n->key, s);

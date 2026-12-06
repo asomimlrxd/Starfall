@@ -147,6 +147,11 @@ class CodeUpdateTest(unittest.TestCase):
         with patch.dict(os.environ, {"SWR_A64_NO_INLINE_SIMD": "1"}):
             self.assertEqual(update.plan(self.game), update.RECOMPILE)
 
+    def test_a_module_built_for_this_processor_takes_a_quick_update(self):
+        native = sw.orbitals_inputs(self.game.exefs, self.game.romfs, [], core.WINDOWS, {"version": "gcc test"}, ["-march=native"])
+        self.stamp(options=native["options"], compiler_environment=native["compiler_environment"])
+        self.assertEqual(update.plan(self.game), update.FAST)
+
     def test_changed_module_is_refused_before_any_file_is_replaced(self):
         self.stamp()
         old = self.game.exe.read_bytes()

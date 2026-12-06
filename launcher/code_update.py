@@ -95,6 +95,8 @@ def plan(game, source=None):
         if flags:
             return RECOMPILE
         flags = cpu_level.module_flags(saved)   # a module built for this processor (Tools > Performance) stays one
+        if not flags and "-march=native" in saved["inputs"]["options"].get("compile", ()):
+            flags = ["-march=native"]   # Starfall's setup builds with --native: compared as built, so a new runtime is a quick update
         if not cpu_level.module_runs_here(saved):
             return RECOMPILE
         installed_compiler = saved["inputs"]["compiler"]

@@ -161,21 +161,21 @@ All captured on an RTX 5070 Laptop at 1080p, except the character select (Steam 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/launcher-title.png" alt="The launcher's title screen: PLAY, SETTINGS, SAVES, GAME FILES, TOOLS, QUIT"></td>
-<td width="50%"><img src="docs/images/launcher-settings.png" alt="The launcher's settings, graphics tab"></td>
+<td width="50%"><img src="docs/images/launcher-title.png" alt="The Starfall launcher's title screen: the wordmark on red and orange stripes, a planet, and PLAY, SETTINGS, SAVES, GAME FILES, TOOLS, QUIT"></td>
+<td width="50%"><img src="docs/images/launcher-settings.png" alt="The launcher's settings, controls tab"></td>
 </tr>
 <tr>
 <td>The title screen shows the next step for your installation. Navigate with a mouse, keyboard or controller.</td>
 <td>Settings: graphics, controls and the launcher, each change explained.</td>
 </tr>
 <tr>
-<td><img src="docs/images/demo-recompile.png" alt="The recompile demo: an ARM64 to C listing and a vector wireframe"></td>
-<td><img src="docs/images/demo-shaders.png" alt="The shader demo: a plasma under a ball of dots"></td>
+<td><img src="docs/images/demo-recompile.png" alt="Recompiling: the progress runs along an orbit over the planet while a constellation lights up"></td>
+<td><img src="docs/images/demo-shaders.png" alt="Preparing shaders: the same sky, with the real count of shaders"></td>
 </tr>
 <tr>
-<td><b>Recompiling the game</b> (20–60 minutes for a full build): an ARM64-to-C listing scrolls beside a vector wireframe, with the real
-progress of the compile.</td>
-<td><b>Preparing the shaders</b> (about 15 minutes, once): a plasma under a ball of lit dots, with the real count of shaders.</td>
+<td><b>Recompiling the game</b> (20–60 minutes for a full build): a satellite follows the real progress along its orbit, a
+constellation lights up star by star, and the steps show what is being built.</td>
+<td><b>Preparing the shaders</b> (about 15 minutes, once): the same sky, with the real count of shaders.</td>
 </tr>
 </table>
 

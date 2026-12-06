@@ -907,7 +907,8 @@ def launch_options(game, run, cache, settings):
                # the game's target unbinds; each can be set in the environment for a comparison
                NXRT_VK_SLICE_DRAWS=os.environ.get("NXRT_VK_SLICE_DRAWS", "16"),
                NXRT_VK_SLICE_WORKERS=os.environ.get("NXRT_VK_SLICE_WORKERS", str(max(1, min(6, (os.cpu_count() or 4) // 2 - 1)))),
-               NXRT_VK_RT_UNBIND_KEEP=os.environ.get("NXRT_VK_RT_UNBIND_KEEP", "1"))
+               NXRT_VK_RT_UNBIND_KEEP=os.environ.get("NXRT_VK_RT_UNBIND_KEEP", "1"),
+               NXRT_VK_PIPE_ASYNC_MS=os.environ.get("NXRT_VK_PIPE_ASYNC_MS", "5"))
     if os.environ.get("ORBITALS_DIAGNOSTICS") == "1":   # the 3D resolution the game draws at in the log (tools/release/bench_report.py)
         env["NXRT_VK_LOG_RES"] = "1"
         for key, pattern in (("SWR_TRACE_SYNC", r"[0-9]+(?::(?:[0-9]+|trace))?"),

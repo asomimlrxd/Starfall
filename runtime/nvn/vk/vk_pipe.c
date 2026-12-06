@@ -14,11 +14,15 @@ const wchar_t *vkpc_path(void);
 vkp_dyn g_vkp_dyn;
 static vk_hmap g_layouts = {sizeof(VkDescriptorSetLayout) * 6}, g_gfx = {sizeof(vkp_gkey)}, g_cs = {sizeof(void *)}, g_cs_layouts = {sizeof(VkDescriptorSetLayout)};
 static vkp_stats_t g_st;
-static int g_failed_mark;
+static int g_failed_mark, g_building_mark;
 #define PIPE_FAILED ((void *)&g_failed_mark)
+#define PIPE_BUILDING ((void *)&g_building_mark)   // a graphics pipeline that a background thread is making (NXRT_VK_PIPE_ASYNC_MS)
 // M6 phase B: the maps are shared by the replay and the prewarm threads (below); pipelines are made outside the lock, the first one put stays
 static SRWLOCK g_pl = SRWLOCK_INIT;
 static __thread int t_prewarm;   // this thread is a prewarm thread: its pipelines count apart and are not listed again
+static uint64_t g_as_ns;         // their creation time (the builder threads, below)
+static __thread int t_async;     // this thread makes the replay's new pipelines in the background: their time is no stall where they are drawn
+int vkc_int(const char *name, int def);
 static void manifest_note_gfx(const vkp_gkey *k);
 static void manifest_note_cs(const vks_shader *cs);
 
@@ -209,13 +213,14 @@ VkPipelineLayout vkp_layout_cs(const vks_shader *cs) {
 static void note_time(uint64_t t0) {
     uint64_t d = now_ns() - t0;
     if (t_prewarm) { g_st.prewarm_ns += d; return; }   // made ahead of its use: no stall where it is drawn
+    if (t_async) { g_as_ns += d; return; }
     g_st.create_ns += d; if (d > g_st.max_ns) g_st.max_ns = d;
 }
 // The first of two threads that made the same pipeline keeps it in the map; the other's is destroyed. Returns the one in the map
 static VkPipeline put_first(vk_hmap *m, const void *k, VkPipeline p) {
     AcquireSRWLockExclusive(&g_pl);
     void *there = vk_hm_get(m, k);
-    if (there && there != PIPE_FAILED) { ReleaseSRWLockExclusive(&g_pl); if (p) vkDestroyPipeline(g_vk.dev, p, NULL); return (VkPipeline)there; }
+    if (there && there != PIPE_FAILED && there != PIPE_BUILDING) { ReleaseSRWLockExclusive(&g_pl); if (p) vkDestroyPipeline(g_vk.dev, p, NULL); return (VkPipeline)there; }
     vk_hm_put(m, k, p ? (void *)p : PIPE_FAILED);
     ReleaseSRWLockExclusive(&g_pl);
     return p;
@@ -321,6 +326,74 @@ static VkPipeline gpl_link(const vkp_gkey *k, VkGraphicsPipelineCreateInfo *ci, 
     return p;
 }
 uint64_t vkp_gpl_stats(uint64_t *linked, uint64_t *failed, uint64_t *part_ns) { *linked = g_st_gpl_linked; *failed = g_st_gpl_failed; *part_ns = g_st_gpl_part_ns; return g_st_gpl_parts; }
+// ---------- New graphics pipelines in the background (NXRT_VK_PIPE_ASYNC_MS=N) ----------
+// A pipeline the driver has to compile stops the replay for 50-250 ms where it is first drawn; one in the driver's cache takes a few ms. With N >= 0 a new
+// pipeline is made on a background thread and its draw waits for it up to N ms: a cached one is still drawn, a real compile skips that draw (and the
+// next draws with it) until it is ready, a few frames later. The idea is the emulators' asynchronous shaders; a draw skipped once can leave
+// something missing that the game draws only once (a texture it renders at load), so it stays off by default
+static struct { SRWLOCK lk; CONDITION_VARIABLE cv, done; struct aq { struct aq *next; vkp_gkey k; } *head, *tail; HANDLE th[2]; int stop, ms;
+                uint64_t made, skipped, waited_ns; } g_as = {SRWLOCK_INIT, CONDITION_VARIABLE_INIT, CONDITION_VARIABLE_INIT};
+static VkPipeline make_graphics(const vkp_gkey *k, VkPipelineLayout *layout, uint64_t t0);
+static unsigned __stdcall as_main(void *a) {
+    (void)a;
+    SetThreadDescription(GetCurrentThread(), L"vk pipeline builder");
+    t_async = 1;
+    for (;;) {
+        AcquireSRWLockExclusive(&g_as.lk);
+        while (!g_as.head && !g_as.stop) SleepConditionVariableSRW(&g_as.cv, &g_as.lk, INFINITE, 0);
+        struct aq *q = g_as.head; if (q) { g_as.head = q->next; if (!g_as.head) g_as.tail = NULL; }
+        ReleaseSRWLockExclusive(&g_as.lk);
+        if (!q) return 0;
+        VkPipelineLayout l = vkp_layout(q->k.sh);
+        make_graphics(&q->k, &l, now_ns());   // puts the pipeline (or PIPE_FAILED) in place of PIPE_BUILDING
+        free(q);
+        AcquireSRWLockExclusive(&g_as.lk); g_as.made++; WakeAllConditionVariable(&g_as.done); ReleaseSRWLockExclusive(&g_as.lk);
+        if (g_as.made % 200 == 0) VKLOG("pipelines made in the background: %llu (%.1f s on their threads); %llu draws skipped while one was made, %.0f ms waited",
+                                        (unsigned long long)g_as.made, g_as_ns / 1e9, (unsigned long long)g_as.skipped, g_as.waited_ns / 1e6);
+    }
+}
+static int as_on(void) {
+    static int v = -2;
+    if (v == -2) {
+        v = g_as.ms = vkc_int("pipe_async_ms", -1);
+        if (v >= 0) for (int i = 0; i < 2; i++) g_as.th[i] = (HANDLE)_beginthreadex(NULL, 0, as_main, NULL, 0, NULL);
+        if (v >= 0) VKLOG("new graphics pipelines are made in the background; a draw waits up to %d ms for its own (NXRT_VK_PIPE_ASYNC_MS)", v);
+    }
+    return v >= 0;
+}
+// The pipeline for k once it is in the map within the draw's wait, else VK_NULL_HANDLE (the draw is skipped). Starts its build when nobody has
+static VkPipeline as_get(const vkp_gkey *k) {
+    uint64_t t0 = now_ns(), until = t0 + (uint64_t)g_as.ms * 1000000ull;
+    AcquireSRWLockExclusive(&g_pl);
+    void *v = vk_hm_get(&g_gfx, k);
+    if (!v) vk_hm_put(&g_gfx, k, PIPE_BUILDING);
+    ReleaseSRWLockExclusive(&g_pl);
+    if (!v) {
+        struct aq *q = malloc(sizeof *q);
+        if (!q) { put_first(&g_gfx, k, VK_NULL_HANDLE); return VK_NULL_HANDLE; }
+        q->next = NULL; q->k = *k;
+        AcquireSRWLockExclusive(&g_as.lk);
+        if (g_as.tail) g_as.tail->next = q; else g_as.head = q;
+        g_as.tail = q; WakeConditionVariable(&g_as.cv);
+        ReleaseSRWLockExclusive(&g_as.lk);
+        v = PIPE_BUILDING;
+    }
+    while (v == PIPE_BUILDING) {
+        uint64_t now = now_ns();
+        if (now >= until) break;
+        AcquireSRWLockExclusive(&g_as.lk);
+        SleepConditionVariableSRW(&g_as.done, &g_as.lk, (DWORD)((until - now + 999999) / 1000000), 0);
+        ReleaseSRWLockExclusive(&g_as.lk);
+        AcquireSRWLockShared(&g_pl); v = vk_hm_get(&g_gfx, k); ReleaseSRWLockShared(&g_pl);
+    }
+    AcquireSRWLockExclusive(&g_as.lk); g_as.waited_ns += now_ns() - t0; if (v == PIPE_BUILDING) g_as.skipped++; ReleaseSRWLockExclusive(&g_as.lk);
+    return v == PIPE_BUILDING || v == PIPE_FAILED ? VK_NULL_HANDLE : (VkPipeline)v;
+}
+static void as_stop(void) {
+    AcquireSRWLockExclusive(&g_as.lk); g_as.stop = 1; WakeAllConditionVariable(&g_as.cv); ReleaseSRWLockExclusive(&g_as.lk);
+    for (int i = 0; i < 2; i++) if (g_as.th[i]) { WaitForSingleObject(g_as.th[i], INFINITE); CloseHandle(g_as.th[i]); g_as.th[i] = NULL; }
+    while (g_as.head) { struct aq *q = g_as.head; g_as.head = q->next; free(q); }
+}
 static __thread struct { vkp_gkey k; VkPipeline p; VkPipelineLayout l; int ok; } t_last;   // M6 phase B: consecutive draws often share their pipeline
 static int pipe_stats_wanted(const vkp_gkey *k); static void pipe_stats_report(VkPipeline p, const vkp_gkey *k);   // NXRT_VK_PIPE_STATS, below
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
@@ -328,9 +401,15 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     *layout = vkp_layout(k->sh);
     AcquireSRWLockShared(&g_pl); void *hit = vk_hm_get(&g_gfx, k); void *gl = hit ? vk_hm_get(&g_gpl_layouts, k) : NULL; ReleaseSRWLockShared(&g_pl);
     if (hit == PIPE_FAILED) return VK_NULL_HANDLE;
+    if ((hit == PIPE_BUILDING || !hit) && !t_prewarm && !t_async && as_on()) {
+        if (!(hit = as_get(k))) return VK_NULL_HANDLE;
+        AcquireSRWLockShared(&g_pl); gl = vk_hm_get(&g_gpl_layouts, k); ReleaseSRWLockShared(&g_pl);
+    } else if (hit == PIPE_BUILDING) return VK_NULL_HANDLE;   // (a prewarm thread: the builder has it)
     if (gl) *layout = (VkPipelineLayout)gl;
     if (hit) { t_last.k = *k; t_last.p = (VkPipeline)hit; t_last.l = *layout; t_last.ok = 1; return (VkPipeline)hit; }
-    uint64_t t0 = now_ns();
+    return make_graphics(k, layout, now_ns());
+}
+static VkPipeline make_graphics(const vkp_gkey *k, VkPipelineLayout *layout, uint64_t t0) {
     VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0;
     int mesh = k->sh[4] && k->sh[4]->mesh;   // no vertex input, input assembly or tessellation: those states may not be given
     for (int i = 0; i < 5; i++) if (k->sh[i]) { VkShaderStageFlagBits sb = vksh_stage_bit(k->sh[i]);   // (32-lane subgroups where the device allows it: vk_dev.c)
@@ -596,6 +675,7 @@ void vkpl_prewarm_start(void) {
     for (int i = 0; i < 2; i++) g_pw.th[i] = (HANDLE)_beginthreadex(NULL, 0, pw_main, NULL, 0, NULL);
 }
 static void prewarm_stop(void) {
+    as_stop();
     atomic_store(&g_pw.stop, 1);
     for (int i = 0; i < 2; i++) if (g_pw.th[i]) { WaitForSingleObject(g_pw.th[i], INFINITE); CloseHandle(g_pw.th[i]); g_pw.th[i] = NULL; }
     free(g_pw.e); memset(&g_pw, 0, sizeof g_pw);

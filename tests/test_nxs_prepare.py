@@ -1,5 +1,6 @@
 # SwitchRecomp - Copyright 2026 MZ Labs
 import json, os, sys, tempfile, unittest
+from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'nxshader'))
 import nxs_prepare as P
 
@@ -20,6 +21,20 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue(P.kept(out, P.stamp_of(f, extra='x')))
         open(f, 'ab').write(b'2')
         self.assertFalse(P.kept(out, P.stamp_of(f, extra='x')))
+
+    def test_unreadable_report_of_a_kept_extract_is_an_error(self):
+        romfs, work = os.path.join(self.root, 'romfs'), os.path.join(self.root, 'work')
+        os.makedirs(romfs)
+        for ext in ('utoc', 'ucas'):
+            open(os.path.join(romfs, 'Game.' + ext), 'wb').write(b'1')
+        decoder = os.path.join(self.root, 'decoder'); open(decoder, 'wb').write(b'd')
+        ex = os.path.join(work, 'extract', 'Game')
+        report = os.path.join(ex, 'report.json')
+        os.makedirs(report)   # opening it fails as an unreadable file does
+        open(ex + '.stamp', 'w').write(P.stamp_of(os.path.join(romfs, 'Game.utoc'), os.path.join(romfs, 'Game.ucas'), extra='extract 1'))
+        exists = os.path.exists   # and, as for a file whose folder denies access, os.path.exists says it is not there
+        with mock.patch.object(P.os.path, 'exists', lambda path: path != report and exists(path)), self.assertRaises(OSError):
+            P.extract_and_decode(romfs, work, decoder)
 
     def test_publish_drops_another_chain_and_keeps_captures(self):
         cache = os.path.join(self.root, 'cache'); vk = os.path.join(cache, 'vk'); os.makedirs(vk); os.makedirs(os.path.join(cache, 'dumps'))

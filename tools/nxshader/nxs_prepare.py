@@ -92,7 +92,10 @@ def extract_and_decode(romfs, work, decoder):
             res = run_tool([os.path.join(HERE, 'nxs_iostore.py'), 'extract', toc, ucas, ex], f'extracting {name}')
             open(ex + '.stamp', 'w').write(st)
             emit('extract', container=name, status='done', shader_code=res[-1].get('shader_code', 0))
-        report = json.load(open(os.path.join(ex, 'report.json'))) if os.path.exists(os.path.join(ex, 'report.json')) else {}
+        try:
+            report = json.load(open(os.path.join(ex, 'report.json')))
+        except FileNotFoundError:
+            report = {}   # (an unreadable report is an error, not a container without shader code)
         if not report.get('shader_code') or not report.get('shader_code_library'):
             continue   # no shader code in this container (e.g. global.utoc)
         pd = os.path.join(work, 'pairs', name)

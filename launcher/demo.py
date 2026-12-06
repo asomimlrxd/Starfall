@@ -1,70 +1,74 @@
 # Orbitals PC Recomp, a work based on SwitchRecomp by MZ Labs. GNU AGPL v3.0 with the additional terms of NOTICE.txt (LICENSE.txt).
-"""The screens shown while the launcher works for a long time, small demos in the spirit of the 90s demoscene, one per task:
+"""The screen shown while the launcher works for a long time, in the title screen's look (neo.py): the night over the planet's rim,
+the task's name on Orbitals' red stripes, and the real progress drawn three ways:
 
-- "code" (recompiling the game): a listing of ARM64 instructions turning into C scrolls like a cracktro's code view, a vector
-  wireframe turns beside it;
-- "shader" (preparing the shaders): a plasma, the classic per-pixel effect, under a rotating ball of shaded dots;
-- "stars" (downloads, data): a starfield flying forward behind copper bars.
+- a constellation that lights star by star until it is whole at 100 %;
+- an orbit round the planet that a satellite travels;
+- the setup's steps as the title menu's diamonds.
 
-All share the title, a sine scroller with the credits, a segmented bar with the real progress and the step. Plain Tk canvas items
-moved about 30 times a second: next to nothing beside the compilers and translators running at the same time."""
+A short line about the task changes every few seconds. One look for every task; the task (style) picks its lines and its accent:
+"code" (recompiling the game), "shader" (preparing the shaders), "stars" (downloads, data). Plain Tk canvas items, moved about
+20 times a second: next to nothing beside the compilers and translators running at the same time."""
 import math
 import random
+import re
 import tkinter as tk
 from tkinter import font
 
+from . import look, neo, paint
 from .look import px
 
-BG = "#06121e"
-NEON = ("#6cb4ee", "#e0383a", "#f28a3a", "#417878")   # Orbitals' sky blue, red, neon orange, nebula teal
-SCROLL = ("      STARFALL  //  ORBITALS ON PC  //  NATIVE PC PORT BY STATIC RECOMPILATION  //  BUILT ON SWITCHRECOMP BY MZ LABS  //  "
-          "YOUR OWN COPY, RECOMPILED ON YOUR OWN MACHINE  //  NVN2 TO VULKAN, SHADERS TO SPIR-V  //  "
-          "GREETINGS TO EVERY PLAYER TESTING THIS PREVIEW  //  GRAB A FRIEND AND A SECOND CONTROLLER  //  ")
-FRAME_MS = 33
+BG = look.BG
 STYLES = ("code", "shader", "stars")
-# what the recompiler does, as a listing: the ARM64 instruction and the C it becomes (illustrative, not the game's code)
-LISTING = (("stp x29, x30, [sp, #-0x20]!", "MEM64(sp - 0x20) = x[29]; MEM64(sp - 0x18) = x[30];"),
-           ("mov x29, sp", "x[29] = sp;"),
-           ("ldr w8, [x0, #0x48]", "x[8] = MEM32(x[0] + 0x48);"),
-           ("cmp w8, #0x3", "nzcv = sub_flags32(x[8], 3);"),
-           ("b.ne 0x710023a4c0", "if (!Z) goto L_710023a4c0;"),
-           ("fmul s0, s1, s2", "v[0].s = v[1].s * v[2].s;"),
-           ("fadd s0, s0, s3", "v[0].s = v[0].s + v[3].s;"),
-           ("bl 0x7100c81e30", "fn_7100c81e30(ctx);"),
-           ("ldp x29, x30, [sp], #0x20", "x[29] = MEM64(sp); x[30] = MEM64(sp + 8);"),
-           ("ret", "return;"),
-           ("adrp x9, 0x7102f6c000", "x[9] = 0x7102f6c000;"),
-           ("add x9, x9, #0x5d8", "x[9] += 0x5d8;"),
-           ("csel w0, w8, wzr, gt", "x[0] = GT ? (u32)x[8] : 0;"),
-           ("ldaxr w10, [x9]", "x[10] = atomic_load_acq32(x[9]);"),
-           ("stlxr w11, w12, [x9]", "x[11] = !atomic_cas_rel32(x[9], x[10], x[12]);"),
-           ("cbnz w11, 0x7100a3f0c8", "if (x[11]) goto L_7100a3f0c8;"))
+FRAME_MS = 50
+LINE_EVERY = 110     # frames between two lines (about 5.5 s)
+STARS = 34           # in the constellation
+LINES = {   # true to what the task does; SHARED is for every task
+    "code": ("Each of the game's functions becomes C, then your compiler's machine code",
+             "ARM64 to C to x86-64, on your own PC, from your own copy",
+             "The longest files are compiled first, so the last minutes go faster"),
+    "shader": ("The game's shaders become SPIR-V for your graphics card",
+               "Prepared once: the first playthrough does not stop to translate them"),
+    "stars": ("Fetching what the next step needs",),
+}
+SHARED = ("Built on SwitchRecomp by MZ Labs", "Saves, settings and shader caches stay as they are",
+          "Two players? Plug in a second controller before you start")
+ACCENT = {"code": neo.ORANGE, "shader": neo.SKY, "stars": neo.ICE}
 
 
-def _mix(a, b, t):
-    """the colour between a and b (#rrggbb) at t in [0, 1]"""
-    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]; pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(pa, pb))
+def wave(t, speed, levels=8):
+    """0..1 along a sine, in a few steps: each step is one cached picture (paint.shape keeps every one it makes)."""
+    return round((0.5 + 0.5 * math.sin(t * speed)) * levels) / levels
 
 
 def style_for(title):
-    """The demo of a task from its title (ui.py: RECOMPILING ORBITALS, PREPARING SHADERS, DOWNLOADING UPDATE…)."""
+    """The task of a title (ui.py: RECOMPILING ORBITALS, PREPARING SHADERS, DOWNLOADING UPDATE…)."""
     title = (title or "").upper()
     return "code" if "RECOMPIL" in title else "shader" if "SHADER" in title else "stars"
 
 
+def steps_of(step):
+    """(this step, of how many) from a text such as "Step 4/5", or None."""
+    m = re.search(r"(\d+)\s*/\s*(\d+)", step or "")
+    return (int(m.group(1)), int(m.group(2))) if m and 0 < int(m.group(1)) <= int(m.group(2)) <= 12 else None
+
+
 class DemoScreen(tk.Canvas):
-    """A canvas that animates itself while it is mapped; set_progress(fraction, step, detail) updates the bar and the texts."""
+    """A canvas that animates itself while it is mapped; set_progress(fraction, step, detail) updates the progress and the texts."""
 
     def __init__(self, parent, title="", style=None, height=420, **options):
         super().__init__(parent, bg=BG, highlightthickness=0, height=height, **options)
-        families = set(font.families())
-        mono = next((f for f in ("Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New") if f in families), "TkFixedFont")
-        self.f_title = (mono, 20, "bold"); self.f_scroll = (mono, 17, "bold"); self.f_text = (mono, 10); self.f_code = (mono, 9)
+        fam = set(font.families())
+        self.disp = neo.pick(fam, "Barlow Condensed", "Bahnschrift", "DejaVu Sans Condensed", "Liberation Sans Narrow", "TkDefaultFont")
+        body = neo.pick(fam, "Segoe UI", "Barlow", "Noto Sans", "DejaVu Sans", "TkDefaultFont")
+        self.f_pct = font.Font(family=self.disp, size=40, weight="bold"); self.f_step = font.Font(family=self.disp, size=13, weight="bold")
+        self.f_line = font.Font(family=body, size=11); self.f_small = font.Font(family=body, size=9)
         self.title = title
         self.style = style if style in STYLES else style_for(title)
+        self.lines = LINES[self.style] + SHARED
         self.fraction = 0.0; self.step = ""; self.detail = ""
-        self.t = 0; self.running = False; self.items_ready = False
+        self.t = 0; self.running = False; self.items_ready = False; self.lit = -1; self.lit_at = 0; self.falling = None
+        self.moves = neo.motion_allowed()
         self.bind("<Configure>", lambda _e: self._layout())
         self.bind("<Map>", lambda _e: self.start())
         self.bind("<Unmap>", lambda _e: self.stop())
@@ -87,73 +91,79 @@ class DemoScreen(tk.Canvas):
     # ---- layout ----
     def _layout(self):
         self.delete("all")
-        w, h = max(self.winfo_width(), 200), max(self.winfo_height(), 200)
+        w, h = max(self.winfo_width(), 300), max(self.winfo_height(), 240)
         self.w, self.h = w, h
-        getattr(self, "_layout_" + self.style)(w, h)
-        title_y = h * 0.12 if self.style != "stars" else h * 0.17
-        self.title_shadow = self.create_text(w / 2 + px(3), title_y + px(3), text=self.title, font=self.f_title, fill="#91222d")
-        self.title_item = self.create_text(w / 2, title_y, text=self.title, font=self.f_title, fill=NEON[0])
-        # sine scroller: one text item per visible character
-        self.char_w = font.Font(font=self.f_scroll).measure("M")
-        self.scroll_items = [self.create_text(0, 0, text="", font=self.f_scroll, fill=NEON[2], anchor="w")
-                             for _ in range(int(w / self.char_w) + 3)]
-        # segmented progress bar on a dark band, readable over any background
-        self.seg_n = 40; bar_w = min(w - px(60), px(640)); self.bar_x = (w - bar_w) / 2; self.bar_y = h * 0.76; self.seg_w = bar_w / self.seg_n
-        self.create_rectangle(0, self.bar_y - px(14), w, h, fill=BG, outline="")
-        self.create_rectangle(self.bar_x - 4, self.bar_y - 4, self.bar_x + bar_w + 4, self.bar_y + px(18) + 4, outline=NEON[0], width=1)
-        self.segs = [self.create_rectangle(self.bar_x + i * self.seg_w + 1, self.bar_y, self.bar_x + (i + 1) * self.seg_w - 2, self.bar_y + px(18),
-                                           fill="#0f2433", outline="") for i in range(self.seg_n)]
-        self.pct_item = self.create_text(w / 2, self.bar_y + px(40), text="", font=self.f_text, fill="#f3e7dd")
-        self.detail_item = self.create_text(w / 2, self.bar_y + px(60), text="", font=self.f_text, fill="#93a9b0", width=w - px(40))
-        for y in range(0, h, 3):   # scanlines
-            self.create_line(0, y, w, y, fill="#000000", stipple="gray25")
+        self.lit = -1; self.falling = None
+        bands = 40   # the night, lighter towards the rim
+        for i in range(bands):
+            glow = max(0.0, 1 - abs(i / (bands - 1) - 0.85) / 0.45) ** 1.6
+            self.create_rectangle(0, h * i / bands, w, h * (i + 1) / bands + 1, fill=paint.mix(BG, neo.SPACE, glow), outline="")
+        rnd = random.Random(11)   # still stars, as on the title screen
+        self.twinkle = [self.create_image(rnd.uniform(0, w), rnd.uniform(0, h * 0.70), image=paint.shape("dot", px(2), neo.TWINKLE[1]))
+                        for _ in range(int(w * h / 9000))]
+        # the planet, and the orbit that is the progress bar
+        cx, cy, r = w * 0.50, h * 1.80, h * 1.08
+        self.planet = (cx, cy, r)
+        for grow, colour, width in ((px(12), neo.RIM[0], px(16)), (px(4), neo.RIM[1], px(5))):
+            self.create_oval(cx - r - grow, cy - r - grow, cx + r + grow, cy + r + grow, outline=colour, width=width)
+        self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=neo.PLANET, outline=neo.RIM[2], width=px(2))
+        self.orbit_r = r + px(40)
+        self.span = math.acos(max(-1.0, min(1.0, (cy - h + px(34)) / self.orbit_r)))   # the orbit's visible half-angle
+        self.create_line(*self._arc(-self.span, self.span), fill=neo.LINE_C, width=px(5), smooth=True, capstyle="round")
+        self.done_arc = self.create_line(0, 0, 0, 0, fill=neo.SKY, width=px(5), smooth=True, capstyle="round", state="hidden")
+        self.halo = self.create_image(0, 0, image=paint.shape("ring", px(22), neo.ICE))
+        self.sat = self.create_image(0, 0, image=paint.shape("dot", px(11), neo.CREAM))
+        # the title on the stripes, left as the wordmark on the title screen
+        left = px(40)
+        f = neo.fitting(self.disp, 34, 16, (self.title or " ",), w * 0.55)
+        y = h * 0.15
+        tw = f.measure(self.title)
+        base = y + f.metrics("ascent") * 0.55   # the stripes under the letters: a strike through them at this size
+        self.create_rectangle(0, base, left + tw + px(30), base + px(5), fill=neo.RED, outline="")
+        self.create_rectangle(0, base + px(8), left + tw + px(14), base + px(10), fill=neo.ORANGE, outline="")
+        self.create_text(left + px(2), y + px(2), text=self.title, font=f, fill=BG, anchor="w")
+        self.create_text(left, y, text=self.title, font=f, fill=neo.CREAM, anchor="w")
+        self.line_item = self.create_text(left, base + px(30), text="", font=self.f_line, fill=neo.MUTED, anchor="w", width=w * 0.50)
+        # the numbers, left
+        self.pct_item = self.create_text(left - px(2), h * 0.46, text="", font=self.f_pct, fill=neo.INK, anchor="w")
+        self.step_y = h * 0.46 + px(40)
+        self.step_items = []
+        self.step_text = self.create_text(left, self.step_y, text="", font=self.f_step, fill=neo.INK, anchor="w")
+        self.detail_item = self.create_text(left, self.step_y + px(24), text="", font=self.f_small, fill=neo.MUTED, anchor="w", width=w * 0.45)
+        self.create_text(w * 0.5, h - px(14), text="SwitchRecomp by MZ Labs  ·  your own copy, recompiled on your machine",
+                         font=self.f_small, fill=neo.MUTED, anchor="center")   # on the planet, clear of the orbit
+        # the constellation, right: stars along a loose spiral, joined in the order they light
+        rnd = random.Random(3)
+        sx, sy, sr = w * 0.76, h * 0.34, min(w * 0.20, h * 0.27)
+        spread = []
+        for i in range(STARS):
+            a = i * 2.399963 + rnd.uniform(-0.25, 0.25)   # the golden angle: spread evenly, no two close
+            d = sr * math.sqrt((i + 0.6) / STARS) * rnd.uniform(0.85, 1.1)
+            spread.append((sx + d * math.cos(a), sy + d * math.sin(a) * 0.82))
+        self.stars = [spread.pop(0)]   # lit in the order of a walk to the nearest star not yet seen: a winding line, few crossings
+        while spread:
+            x, y = self.stars[-1]
+            self.stars.append(spread.pop(min(range(len(spread)), key=lambda k: (spread[k][0] - x) ** 2 + (spread[k][1] - y) ** 2)))
+        crossed = True   # untie the walk's crossings: reverse any stretch whose ends make a shorter line (2-opt)
+        while crossed:
+            crossed = False
+            for i in range(len(self.stars) - 2):
+                for j in range(i + 2, len(self.stars) - 1):
+                    (a, b), (c, d) = self.stars[i:i + 2], self.stars[j:j + 2]
+                    if math.dist(a, c) + math.dist(b, d) < math.dist(a, b) + math.dist(c, d) - 0.01:
+                        self.stars[i + 1:j + 1] = self.stars[j:i:-1]
+                        crossed = True
+        self.star_links = [self.create_line(*a, *b, fill=neo.TEAL, width=1, state="hidden") for a, b in zip(self.stars, self.stars[1:])]
+        self.star_items = [self.create_image(x, y, image=paint.shape("dot", px(4), neo.DIM)) for x, y in self.stars]
         self.items_ready = True
 
-    def _layout_stars(self, w, h):
-        rnd = random.Random(7)
-        self.stars = [[rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(0.05, 1), 0] for _ in range(140)]
-        for s in self.stars:
-            s[3] = self.create_oval(0, 0, 0, 0, fill="#ffffff", outline="")
-        self.bars = []   # copper bars: stacks of thin rectangles, dark at the edges and bright in the middle
-        for k, colour in enumerate(NEON):
-            rows = [self.create_rectangle(0, 0, w, 0, fill=_mix(BG, colour, math.sin(math.pi * (i + 0.5) / 14) ** 1.5), outline="")
-                    for i in range(14)]
-            self.bars.append((k, rows))
-
-    def _layout_code(self, w, h):
-        self.code_h = font.Font(font=self.f_code).metrics("linespace") + 2
-        self.code_top, self.code_bottom = h * 0.20, h * 0.58
-        n = int((self.code_bottom - self.code_top) / self.code_h) + 2
-        self.code_rows = [(self.create_text(24, 0, text="", font=self.f_code, fill="#2f8f5f", anchor="w"),
-                           self.create_text(24 + w * 0.30, 0, text="", font=self.f_code, fill="#4fd0a0", anchor="w")) for _ in range(n)]
-        self.create_rectangle(0, self.code_top - px(30), w * 0.66, self.code_top - 2, fill=BG, outline="")   # the listing scrolls under the title
-        # a wireframe: an icosahedron, the vector object of the era
-        g = (1 + 5 ** 0.5) / 2
-        self.verts = [(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g),
-                      (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)]
-        self.edges = [(a, b) for a in range(12) for b in range(a + 1, 12)
-                      if abs(sum((self.verts[a][i] - self.verts[b][i]) ** 2 for i in range(3)) - 4) < 1e-6]
-        self.edge_items = [self.create_line(0, 0, 0, 0, fill=NEON[0], width=2) for _ in self.edges]
-
-    def _layout_shader(self, w, h):
-        self.cols, self.rows = 32, 14
-        self.cell_w, self.cell_h = w / self.cols, (h * 0.62) / self.rows
-        self.plasma_top = h * 0.06
-        self.cells = [[self.create_rectangle(c * self.cell_w, self.plasma_top + r * self.cell_h, (c + 1) * self.cell_w + 1,
-                                             self.plasma_top + (r + 1) * self.cell_h + 1, fill=BG, outline="")
-                       for c in range(self.cols)] for r in range(self.rows)]
-        stops = ("#06121e", NEON[3], NEON[1], NEON[2], NEON[0], "#06121e")   # night, teal, red, orange, sky, back to night
-        self.palette = []
-        for i in range(64):
-            x = i / 64 * (len(stops) - 1); k = int(x)
-            self.palette.append(_mix(BG, _mix(stops[k], stops[k + 1], x - k), 0.5))   # dimmed, so the texts stay readable
-        rnd = random.Random(5)   # a ball of dots, a Fibonacci sphere
-        n = 90
-        self.ball = [(math.cos(math.tau * i / g) * math.sqrt(1 - (1 - 2 * (i + 0.5) / n) ** 2), 1 - 2 * (i + 0.5) / n,
-                      math.sin(math.tau * i / g) * math.sqrt(1 - (1 - 2 * (i + 0.5) / n) ** 2))
-                     for i, g in ((i, (1 + 5 ** 0.5) / 2) for i in range(n))]
-        self.ball_items = [self.create_oval(0, 0, 0, 0, fill="#ffffff", outline="") for _ in self.ball]
-        rnd.shuffle(self.ball_items)
+    def _arc(self, a0, a1, steps=40):
+        cx, cy, _r = self.planet
+        pts = []
+        for i in range(steps + 1):
+            a = a0 + (a1 - a0) * i / steps
+            pts += [cx + self.orbit_r * math.sin(a), cy - self.orbit_r * math.cos(a)]
+        return pts
 
     # ---- frames ----
     def _tick(self):
@@ -164,88 +174,78 @@ class DemoScreen(tk.Canvas):
         try:
             getattr(self, "_frame_" + self.style)()
             self._frame_common()
+            if self.moves and self.winfo_viewable():
+                self.t += 1
         except tk.TclError:
             self.running = False
             return
-        self.t += 1
         self.after(FRAME_MS, self._tick)
 
-    def _frame_stars(self):
-        w, h, t = self.w, self.h, self.t
-        cx, cy = w / 2, h * 0.45
-        for s in self.stars:   # 3D starfield, flying forward
-            s[2] -= 0.012
-            if s[2] <= 0.04: s[0], s[1], s[2] = random.uniform(-1, 1), random.uniform(-1, 1), 1.0
-            x, y = cx + s[0] / s[2] * w * 0.35, cy + s[1] / s[2] * h * 0.35
-            r = max(0.6, 2.2 * (1 - s[2]))
-            self.coords(s[3], x - r, y - r, x + r, y + r)
-            self.itemconfigure(s[3], fill=_mix("#0f2433", "#ffffff", 1 - s[2]))
-        for k, rows in self.bars:   # copper bars swinging behind the title
-            y0 = h * 0.17 + math.sin(t * 0.045 + k * 0.9) * h * 0.11 - 7 * 3
-            for i, item in enumerate(rows):
-                self.coords(item, 0, y0 + i * 3, w, y0 + i * 3 + 3)
-
     def _frame_code(self):
-        w, h, t = self.w, self.h, self.t
-        scroll = t * 1.2   # the listing scrolls up, one address per line
-        first = int(scroll // self.code_h); sub = scroll % self.code_h
-        for i, (asm_item, c_item) in enumerate(self.code_rows):
-            n = first + i
-            asm, c = LISTING[n % len(LISTING)]
-            y = self.code_top + i * self.code_h - sub
-            addr = 0x7100a3f000 + n * 4
-            fade = max(0.0, min(1.0, (y - self.code_top) / 40, (self.code_bottom - y) / 40))
-            self.coords(asm_item, 24, y); self.coords(c_item, 24 + w * 0.30, y)
-            self.itemconfigure(asm_item, text=f"{addr:010x}  {asm}", fill=_mix(BG, "#3fa070", fade))
-            self.itemconfigure(c_item, text=f"→ {c}", fill=_mix(BG, "#6ff0b8", fade))
-        cx, cy, r = w * 0.82, h * 0.43, min(w, h) * 0.15   # the wireframe turning
-        a, b = t * 0.03, t * 0.021
-        pts = []
-        for x, y, z in self.verts:
-            x, z = x * math.cos(a) - z * math.sin(a), x * math.sin(a) + z * math.cos(a)
-            y, z = y * math.cos(b) - z * math.sin(b), y * math.sin(b) + z * math.cos(b)
-            k = 3.2 / (z + 5)
-            pts.append((cx + x * r * k, cy + y * r * k, z))
-        for item, (i, j) in zip(self.edge_items, self.edges):
-            depth = (pts[i][2] + pts[j][2]) / 2
-            self.coords(item, pts[i][0], pts[i][1], pts[j][0], pts[j][1])
-            self.itemconfigure(item, fill=_mix(NEON[0], "#14404a", (depth + 1.9) / 3.8))
+        """Now and then a star falls across the sky, down to the left, as on the title screen."""
+        if self.falling is None:
+            if self.t % 70 == 69:
+                rnd = random.Random(self.t)
+                x, y = rnd.uniform(0.35, 0.95) * self.w, rnd.uniform(0.03, 0.12) * self.h
+                self.falling = [x, y, 0, self.create_line(x, y, x, y, fill=neo.ICE, width=px(2), capstyle="round")]
+            return
+        x, y, age, item = self.falling
+        if age > 9:
+            self.delete(item); self.falling = None
+            return
+        dx, dy, tail = px(24), px(9), min(age, 4)
+        self.coords(item, x - dx * age + dx * tail, y + dy * age - dy * tail, x - dx * age, y + dy * age)
+        self.itemconfigure(item, fill=paint.mix(neo.ICE, BG, max(0.0, (age - 4) / 6)))
+        self.falling[2] = age + 1
 
-    def _frame_shader(self):
-        w, h, t = self.w, self.h, self.t
-        tt = t * 0.08
-        for r, row in enumerate(self.cells):   # the plasma: a sum of sines per cell, through a cycling palette
-            for c, item in enumerate(row):
-                v = (math.sin(c * 0.35 + tt) + math.sin(r * 0.45 + tt * 1.3) + math.sin((c + r) * 0.25 + tt * 0.7)
-                     + math.sin(math.hypot(c - 16 + 6 * math.sin(tt * 0.5), r - 7 + 4 * math.cos(tt * 0.4)) * 0.6))
-                self.itemconfigure(item, fill=self.palette[int((v + 4) * 8 + t) % 64])
-        cx, cy, rad = w / 2, h * 0.42, min(w, h) * 0.17   # the ball of dots, lit from the top left
-        a, b = t * 0.035, 0.5 + 0.3 * math.sin(t * 0.02)
-        for item, (x, y, z) in zip(self.ball_items, self.ball):
-            x, z = x * math.cos(a) - z * math.sin(a), x * math.sin(a) + z * math.cos(a)
-            y, z = y * math.cos(b) - z * math.sin(b), y * math.sin(b) + z * math.cos(b)
-            light = max(0.0, (-x * 0.5 - y * 0.6 - z * 0.62))
-            s = 2.2 + 3.4 * (1 - (z + 1) / 2)
-            px, py = cx + x * rad, cy + y * rad
-            self.coords(item, px - s, py - s, px + s, py + s)
-            self.itemconfigure(item, fill=_mix("#14404a", "#ffffff", 0.3 + 0.7 * light) if z < 0.2 else "#0b1d2c")
+    _frame_shader = _frame_stars = _frame_code
 
     def _frame_common(self):
-        w, h, t = self.w, self.h, self.t
-        self.itemconfigure(self.title_item, fill=NEON[(t // 45) % len(NEON)])
-        offset = (t * 3) % (len(SCROLL) * self.char_w)   # sine scroller
-        first = int(offset // self.char_w); sub = offset % self.char_w
-        base = h * 0.66 if self.style != "stars" else h * 0.55
-        for i, item in enumerate(self.scroll_items):
-            ch = SCROLL[(first + i) % len(SCROLL)]
-            x = i * self.char_w - sub
-            y = base + math.sin((x + t * 4) * 0.018) * (12 if self.style != "stars" else 22)
-            self.itemconfigure(item, text=ch, fill=NEON[(i // 6 + t // 20) % len(NEON)] if ch != " " else BG)
-            self.coords(item, x, y)
-        lit = int(round(self.fraction * self.seg_n))
-        for i, seg in enumerate(self.segs):
-            on = i < lit
-            glow = on and (i == lit - 1) and (t // 8) % 2
-            self.itemconfigure(seg, fill=("#ffffff" if glow else _mix(NEON[0], NEON[1], i / self.seg_n)) if on else "#0f2433")
-        self.itemconfigure(self.pct_item, text=f"{self.step}   {self.fraction * 100:5.1f} %" if self.step else f"{self.fraction * 100:5.1f} %")
-        self.itemconfigure(self.detail_item, text=self.detail)
+        t, f = self.t, self.fraction
+        # the constellation: as many stars lit as the progress, the newest brighter for a moment
+        lit = int(round(f * STARS))
+        if lit != self.lit:
+            for i, item in enumerate(self.star_items):
+                on = i < lit
+                self.itemconfigure(item, image=paint.shape("sparkle" if on else "dot", px(13) if on else px(4), neo.CREAM if on else neo.DIM))
+            for i, link in enumerate(self.star_links):
+                self.itemconfigure(link, state="normal" if i + 1 < lit else "hidden")
+            self.lit, self.lit_at = lit, t
+        if lit and t - self.lit_at < 12:
+            pulse = 1 - (t - self.lit_at) / 12
+            self.itemconfigure(self.star_items[lit - 1], image=paint.shape("sparkle", px(13 + 10 * pulse), paint.mix(neo.CREAM, neo.ICE, pulse)))
+        if lit < STARS:   # the next star to light glimmers
+            glow = wave(t, 0.15)
+            self.itemconfigure(self.star_items[lit], image=paint.shape("dot", px(5), paint.mix(neo.DIM, ACCENT[self.style], glow)))
+        # the orbit and its satellite
+        pts = self._arc(-self.span, -self.span + 2 * self.span * f, max(2, int(40 * f)))
+        if f > 0.002:
+            self.coords(self.done_arc, *pts)
+        self.itemconfigure(self.done_arc, state="normal" if f > 0.002 else "hidden")
+        self.coords(self.sat, pts[-2], pts[-1]); self.coords(self.halo, pts[-2], pts[-1])
+        self.itemconfigure(self.halo, image=paint.shape("ring", px(18 + 6 * wave(t, 0.2, 3)), neo.ICE))
+        # the numbers and the steps
+        self.itemconfigure(self.pct_item, text=f"{f * 100:.0f} %")
+        steps = steps_of(self.step)
+        if (len(self.step_items) != steps[1]) if steps else self.step_items:
+            for item in self.step_items: self.delete(item)
+            self.step_items = [self.create_image(px(48) + i * px(22), self.step_y, image=paint.shape("dot", 1, BG))
+                               for i in range(steps[1] if steps else 0)]
+        for i, item in enumerate(self.step_items):
+            now = i + 1 == steps[0]
+            colour = neo.SKY if i + 1 < steps[0] else paint.mix(neo.ORANGE, neo.CREAM, wave(t, 0.2)) if now else neo.DIM
+            self.itemconfigure(item, image=paint.shape("sparkle" if now else "dot", px(16) if now else px(9), colour))
+        label = self.step.upper()
+        if steps:
+            label = f"STEP {steps[0]} OF {steps[1]}" + (f"  ·  {self.detail.rstrip('.…').upper()}" if self.detail else "")
+        x = px(40) + (len(self.step_items) * px(22) + px(10) if self.step_items else 0)
+        self.coords(self.step_text, x, self.step_y)
+        self.itemconfigure(self.step_text, text=neo.shortened(label, self.f_step, max(px(60), self.w * 0.50 - x)))
+        self.itemconfigure(self.detail_item, text="" if steps else self.detail)
+        # the line about the task, changing slowly with a fade
+        k, age = divmod(t, LINE_EVERY)
+        fade = min(1.0, age / 10, (LINE_EVERY - age) / 10) if self.moves else 1.0
+        self.itemconfigure(self.line_item, text=self.lines[k % len(self.lines)], fill=paint.mix(BG, neo.MUTED, fade))
+        if t % 4 == 0 and self.twinkle:   # the still stars twinkle, a few at a time
+            item = self.twinkle[(t // 4) % len(self.twinkle)]
+            self.itemconfigure(item, image=paint.shape("dot", px(2), neo.TWINKLE[(t // 4) % 3]))
