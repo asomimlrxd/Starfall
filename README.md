@@ -11,10 +11,6 @@ Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modifie
 
 > [!IMPORTANT]
 > **Starfall requires game update 1.0.5.** The base game 1.0.0 alone is not supported.
->
-> **An installation made by Liftoff v0.1.6 or earlier needs one recompilation.** In the new kit, open **Game Files**, select your existing installation
-> if prompted, and choose **Check installed code**. Starfall keeps your saves, profiles and compatible shader translations. A compatible
-> module from a Liftoff v0.1.7 build can qualify for **Quick update**. A full rebuild usually takes 20–60 minutes.
 
 ![Two players in split screen outside the ship, the rainbow curtain behind the bay](docs/images/game-space-coop.jpg)
 
@@ -104,7 +100,7 @@ powershell -ExecutionPolicy Bypass -File games\Orbitals\Play-Orbitals.ps1
 
 ### Linux
 
-Starfall's releases are for Windows. The source builds on Linux as Liftoff's does ([Linux build guide](BUILDING.md#on-linux)), but
+Starfall's releases are for Windows. The source also builds on Linux ([Linux build guide](BUILDING.md#on-linux)), but
 Starfall has not been tested there yet.
 
 ## RecompLauncher and Quiver
