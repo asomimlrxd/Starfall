@@ -7,6 +7,9 @@ Co-op space adventure, split screen, controllers, the game's own rendering — r
 
 [![Windows setup](https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge)](#windows)
 
+[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/starfall)
+[![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/asomimlrxd)
+
 Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modified version (December 2026) of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0.1.7.1 under the same licence (AGPL v3 with `NOTICE.txt`). Starfall numbers its own releases from v0.1.0.
 
 > [!IMPORTANT]
