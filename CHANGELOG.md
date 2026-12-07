@@ -3,6 +3,14 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.1.2
+
+The game code does not need to be recompiled: the launcher offers a quick update.
+
+- Co-op with one controller and the keyboard: when the game asks for a second player and only one controller is connected,
+  the keyboard and mouse join as player 2 (the same as F10 > Keyboard player = Player 2). Before, the game kept asking and
+  player 2 could not join.
+
 ## Starfall v0.1.1
 
 Built on Liftoff v0.1.7.2. The game code does not need to be recompiled: the launcher offers a quick update.
