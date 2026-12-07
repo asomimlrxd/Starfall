@@ -15,9 +15,10 @@ The game code does not need to be recompiled: the launcher offers a quick update
 
 Built on Liftoff v0.1.7.2. The game code does not need to be recompiled: the launcher offers a quick update.
 
-- Fixes short black flickers in scenes the game draws for the first time on a new installation, such as the hatch opening
-  onto the fire at the start of the game. The 1437 graphics pipelines the game is known to use are now made while it boots,
-  so no draw waits for one.
+- On a new installation, the 1437 graphics pipelines the game is known to use are made while it boots, so no draw is
+  skipped waiting for one the first time a scene is drawn.
+- Known issue: short black flickers can appear in the opening video (the hatch opening onto the fire) with TV resolution
+  1620p, 1800p or 2160p. 1440p and lower are not affected. This release does not fix it.
 - From Liftoff v0.1.7.2: a complete NUP package marked as a standalone update is accepted, and Windows setup waits up to
   about 10 s for antivirus or indexing software to release the new installation folder.
 
