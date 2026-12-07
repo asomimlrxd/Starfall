@@ -7,7 +7,8 @@
     {
       "id": "game",
       "label": "Your copy of Orbitals 1.0.5. Choose a .nup containing the base game and its 1.0.5 update, or a folder with the updated exefs and romfs.",
-      "formats": [{ "type": "file", "extensions": ["nup"] }, { "type": "folder" }]
+      "formats": [{ "type": "file", "extensions": ["nup"] }, { "type": "folder" }],
+      "check": { "nup_build_id": "d6efcc0a51c1c792e1a83d986077ce97" }
     }
   ],
   "start": {

@@ -117,6 +117,11 @@ class RecompLauncherTest(unittest.TestCase):
             self.assertEqual(self.run_managed("--play")[0], 0)
         self.assertEqual([call.args[1].root for call in play.call_args_list], [self.game, self.game])
 
+    def test_manifest_checks_the_game_build_the_launcher_supports(self):
+        manifest = json.loads((core.REPO / "recomplauncher.json").read_text(encoding="utf-8"))
+        game = next(row for row in manifest["inputs"] if row["id"] == "game")
+        self.assertEqual(game["check"]["nup_build_id"], core.SUPPORTED_MAIN_BUILD)
+
     def test_update_only_nup_reports_that_the_base_game_is_missing(self):
         archive = self.root / "update.nup"
         archive.write_bytes(package_archive([(1, {("exefs", "main"): b"update"}, {})]))
