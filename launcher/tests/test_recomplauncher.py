@@ -97,7 +97,7 @@ class RecompLauncherTest(unittest.TestCase):
             code, out = self.run_managed("--prepare", f"--game={archive}")
         self.assertEqual(code, 0, out)
         compile.assert_called_once()
-        self.assertFalse(compile.call_args.kwargs["clang"])
+        self.assertEqual(compile.call_args.kwargs["clang"], core.WINDOWS)
         self.assertNotEqual(managed.build_info(self.game)["nup_base"], first)
         with (patch.object(managed, "stage_install") as install,
               patch.object(managed.code_update, "plan", return_value=managed.code_update.READY) as plan):

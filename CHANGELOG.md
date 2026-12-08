@@ -3,6 +3,17 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.1.3
+
+Built on Liftoff v0.1.7.3 and a fix from its development version. The game code does not need to be recompiled: the
+launcher offers a quick update.
+
+- A new installation through the RecompLauncher compiles the game code with Clang again on Windows, the faster compiler
+  Starfall uses by default. It had been using GCC, which made the first installation take much longer.
+- AMD graphics cards (RDNA 2, such as the RX 6700 XT): fewer broken dark lines on screen. From Liftoff's development
+  version (#49): fragment shaders that the card runs in groups of 64 are rewritten to work in groups of 32. NVIDIA cards
+  are not affected. A second fix for light lines and speckles on these cards is not in this release yet.
+
 ## Starfall v0.1.2
 
 Built on Liftoff v0.1.7.3. The game code does not need to be recompiled: the launcher offers a quick update.

@@ -3,7 +3,7 @@
 **Starfall is a native PC port of *Orbitals* for Windows, made by static recompilation.**
 Co-op space adventure, split screen, controllers, the game's own rendering — running natively on Vulkan, built on your PC from your own copy.
 
-**v0.1.2** · [Getting started](#getting-started) · [Releases](https://github.com/asomimlrxd/Starfall/releases) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
+**v0.1.3** · [Getting started](#getting-started) · [Releases](https://github.com/asomimlrxd/Starfall/releases) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
 
 [![Windows setup](https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge)](#windows)
 

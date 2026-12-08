@@ -108,7 +108,7 @@ def shaders(game, profiles):
 
 def prepare(args, game_dir, profiles):
     games = game_dir.parent
-    clang = None if args.compiler is None else args.compiler == "clang"
+    clang = WINDOWS if args.compiler is None else args.compiler == "clang"   # Clang -O1 by default on Windows, as install_from_files
     info = build_info(game_dir)
     given = args.game or info.get("source")
     if not given:
