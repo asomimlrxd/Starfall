@@ -5,7 +5,10 @@ version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own
 
 ## Starfall v0.1.2
 
-The game code does not need to be recompiled: the launcher offers a quick update.
+Built on Liftoff v0.1.7.3. The game code does not need to be recompiled: the launcher offers a quick update.
+
+- Fewer frame-rate drops in heavy scenes, most of all with the water gun and in co-op: from Liftoff v0.1.7.3, a range of
+  memory the game writes on the GPU is compared once per submission instead of after each dispatch.
 
 - Co-op with one controller and the keyboard: when the game asks for a second player and only one controller is connected,
   the keyboard and mouse join as player 2 (the same as F10 > Keyboard player = Player 2). Before, the game kept asking and
@@ -34,6 +37,15 @@ The first release of Starfall, built on Liftoff v0.1.7.1.
 - Esc opens an in-game menu: Resume, Credits and Quit game.
 - Faster builds on Windows: Clang by default, and a runtime update keeps a module built for your processor (a quick update).
 - RecompLauncher's settings read "Starfall profile".
+
+## Liftoff v0.1.7.3
+
+- Windows: the game and its code no longer stay locked after Liftoff was run as administrator ([#50](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/50)). Setup, updates, save restores and portable data moves build in folders that keep the destination's permissions. An installation already affected can be repaired from an administrator terminal with `icacls "<file>" /reset` on `Orbitals.exe` and `Orbitals_code.dll`, or reinstalled.
+- "Optimize for this processor" works with Clang again: Zig refused the way the processor level was written ([#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49)).
+- `launcher.log` says why an operation failed (shader preparation, background jobs, menu actions), with local folders masked. A failed shader preparation only logged `phase=error` ([#56](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/56)).
+- A Switch 2 game started without the Vulkan renderer now says to start it from Liftoff or `Play-Orbitals.ps1`, instead of stopping with `svcBreak` ([#48](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/48)).
+- Two test switches under General > Diagnostics, off by default: write-back snapshots in video memory ([#11](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/11)) and precise multiply-add in shaders ([#15](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/15), [#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49)). Neither is validated as a fix yet.
+- The frame rate no longer drops with the water gun ([#51](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/51)): a range written by several dispatches is compared once per submission, not after each one. One run each on an RTX 5070 Laptop at the largest arc: 6.8 to 30.0 FPS. `NXRT_VK_WB_COALESCE=0` turns it off for diagnosis. Vulkan also logs write-back ring statistics, and `NXRT_VK_WB_RING_MB` sets the ring's size.
 
 ## Liftoff v0.1.7.2
 
