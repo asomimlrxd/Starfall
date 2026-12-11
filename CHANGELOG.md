@@ -3,6 +3,21 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.1.4
+
+Built on Liftoff v0.1.7.4. The game code does not need to be recompiled: the launcher offers a quick update.
+
+- AMD graphics cards on Windows: fewer light lines along edges and fewer speckles. From Liftoff v0.1.7.4 (#49, #57):
+  fragment shaders that read a neighbouring pixel use the quad operations the driver guarantees. Not tested on an AMD
+  card by Starfall.
+- Ultrawide: full-screen movies are shown at 16:9 of the same height, so subtitles are no longer squeezed (from Liftoff
+  v0.1.7.4, #8).
+- Audio: after the output device stalls, playback catches up instead of staying seconds behind (from Liftoff v0.1.7.4, #36).
+- A new installation makes 1986 known graphics pipelines while the game boots, up from 1437. The 549 new ones come from
+  a co-op session further into the game, so fewer draws wait for a pipeline the first time a scene is drawn.
+- If the picture stops for 6 seconds, `Orbitals.log` lists what each game thread is waiting on, with the last signal of
+  each wait and the names of the system functions on its stack. This helps to find the cause of a freeze from a log.
+
 ## Starfall v0.1.3
 
 Built on Liftoff v0.1.7.3 and a fix from its development version. The game code does not need to be recompiled: the
@@ -48,6 +63,14 @@ The first release of Starfall, built on Liftoff v0.1.7.1.
 - Esc opens an in-game menu: Resume, Credits and Quit game.
 - Faster builds on Windows: Clang by default, and a runtime update keeps a module built for your processor (a quick update).
 - RecompLauncher's settings read "Starfall profile".
+
+## Liftoff v0.1.7.4
+
+- AMD GPUs on Windows: fragment shaders that read their quad neighbour (light lines along triangle edges, speckles) now use the quad operations the driver guarantees, as on Intel ([#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49), [#57](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/57)). Checked on an RX 6750 XT and another AMD card; not validated on an RX 9070 XT. `NXRT_VK_QUAD_SHUFFLE=0/1` forces it off or on.
+- AMD GPUs whose driver cannot run fragment shaders on 32 lanes: shuffles stay inside each 32-lane group instead of reading out of range ([#49](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49)). `NXRT_VK_LANES32=0/1` overrides.
+- Ultrawide: full-screen movies are shown at 16:9 of the same height, so the subtitles, "Hold B" and the loading icon are no longer squeezed ([#8](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/8)). Tested at 2560x1080 and 3440x1440; not on a real ultrawide monitor. `NXRT_MOVIE_16X9=0` turns it off.
+- Audio: when the output device stalls and the queue fills up, playback now runs up to 5 % faster until the backlog is gone, instead of staying seconds behind ([#36](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/36)). The log line once a second also shows how many frames the device played in the wall time, to spot a device clock that is not 48000 Hz. The cause of a slow device is not known and external DACs are not tested.
+- Quick Update is enough from v0.1.7: the recompiled game code is unchanged.
 
 ## Liftoff v0.1.7.3
 

@@ -296,6 +296,9 @@ static u32 svc_wait_cv(KThread* t, u64 maddr, u64 key, u32 tag, i64 timeout){
 
 static void arb_note(u8 op, KThread* t, u64 addr, u32 type, i32 value, i64 arg, u32 res, i32 before, int waiters);
 
+/* the last signal of each condition variable key (by hash, g_klock held): the stall report tells a waiter whose signal never
+   came from one that missed it */
+static struct { u64 key, thread, ns, lr; int woke; } g_cv_last[256];
 static u32 svc_signal_cv(KThread* caller, u64 key, i32 count){
   pm_lock(&g_klock);
   int n=0;
@@ -310,6 +313,8 @@ static u32 svc_signal_cv(KThread* caller, u64 key, i32 count){
     }
   }
   if(!wl_count(3,key)) __atomic_store_n(U32(key),0,__ATOMIC_SEQ_CST);
+  { int s=(int)((key>>2)&255); g_cv_last[s].key=key; g_cv_last[s].thread=caller? caller->id : 0; g_cv_last[s].ns=plat_ns();
+    g_cv_last[s].lr=caller? caller->cpu.x[30] : 0; g_cv_last[s].woke=n; }
   pm_unlock(&g_klock);
   if(g_trace_cv) arb_note('C',caller,key,0,0,count,0,0,n);
   return 0; }
@@ -615,13 +620,14 @@ static void gsym_load(void){
   if(g_ngsyms) qsort(g_gsyms,g_ngsyms,sizeof(GSym),gsym_cmp);
 }
 
-static const char* gsym(u64 a){
+static const char* gsym_near(u64 a, u64 max){
   static char buf[4][200]; static int k; char* o=buf[k++&3]; o[0]=0;
   gsym_load(); int lo=0, hi=g_ngsyms-1, best=-1;
   while(lo<=hi){ int mid=(lo+hi)/2; if(g_gsyms[mid].addr<=a){ best=mid; lo=mid+1; } else hi=mid-1; }
-  if(best<0 || a-g_gsyms[best].addr>0x20000) return o;
+  if(best<0 || a-g_gsyms[best].addr>max) return o;
   snprintf(o,200," <%.150s+%llx>",(const char*)GP(g_gstr[g_gsyms[best].mod]+g_gsyms[best].name_off),(unsigned long long)(a-g_gsyms[best].addr));
   return o; }
+static const char* gsym(u64 a){ return gsym_near(a,0x20000); }
 
 static void guest_backtrace(CPU* c){
   WARN("  pc=%llx lr=%llx sp=%llx fp=%llx\n",(unsigned long long)c->pc,(unsigned long long)c->x[30],(unsigned long long)c->x[31],(unsigned long long)c->x[29]);
@@ -1122,13 +1128,21 @@ void kernel_dump_threads(void){
     LOG("thread %llu '%s' prio %d core %d: %s", (unsigned long long)t->id, t->name, t->prio, t->core, kinds[k]);
     if(k==1) LOG(" [%s%s]", t->wait_name? t->wait_name : "?", t->wait_timeout<0? "" : " with timeout");
     if(k>=2){ u32 wv=gr32(t->wait_addr); LOG(" [addr %llx value %x]", (unsigned long long)t->wait_addr, wv);
-      if(k==3) LOG(" key=%llx",(unsigned long long)t->wait_key);
+      if(k==3){ LOG(" key=%llx",(unsigned long long)t->wait_key);
+        int s=(int)((t->wait_key>>2)&255);
+        if(g_cv_last[s].key==t->wait_key) LOG(" (last signal: thread %llu %.1f s ago, woke %d, lr=%llx)",(unsigned long long)g_cv_last[s].thread,
+            (plat_ns()-g_cv_last[s].ns)/1e9,g_cv_last[s].woke,(unsigned long long)g_cv_last[s].lr);
+        else LOG(" (no signal recorded)"); }
       if(k==2){ KObj* ow=h_get(wv&~0x40000000u); if(ow && ow->type==KO_THREAD) LOG(" owner thread %llu", (unsigned long long)((KThread*)ow)->id); } }
     LOG("  lr=%llx pc=%llx sp=%llx\n",(unsigned long long)t->cpu.x[30],(unsigned long long)t->cpu.pc,(unsigned long long)t->cpu.x[31]);
-    { u64 fp=t->cpu.x[29]; LOG("    stack:");
+    { u64 fp=t->cpu.x[29], ret[10]; int nret=0; LOG("    stack:");
       for(int i=0;i<10 && fp>=AS_BASE && fp<AS_SIZE && !(fp&7);i++){ MemBlock b; mem_query(fp,&b); if(b.state==MS_FREE || b.state==MS_INACCESSIBLE) break;
-        LOG(" %llx",(unsigned long long)gr64(fp+8)); fp=gr64(fp); }
-      LOG("\n"); }
+        ret[nret++]=gr64(fp+8); LOG(" %llx",(unsigned long long)ret[nret-1]); fp=gr64(fp); }
+      LOG("\n");
+      /* the SDK's exported names of the first frames close to one (the main module exports almost none, so far ones would mislead) */
+      int named=0; for(int i=0;i<nret && named<4;i++){ const char* s=gsym_near(ret[i],0x800); if(!*s) continue;
+        LOG("%s %llx%s",named? "" : "    names:",(unsigned long long)ret[i],s); named++; }
+      if(named) LOG("\n"); }
     /* Switch 2: a thread busy in a driver loop (NVN fence waits poll memory) shows its registers, the address it
        polls is usually among them */
     int detailed=0;
