@@ -3,6 +3,14 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.1.5
+
+Built on Liftoff v0.1.7.4, like v0.1.4. The game code does not need to be recompiled: the launcher offers a quick update.
+
+- The launcher now recommends 30 (async replay) instead of 30 (reference). On slower processors the Vulkan replay is the
+  slowest part of a frame, and 30 (async replay) moves it off the game's thread, so 30 FPS holds more steadily. The
+  default setting stays 30 (reference); switch in Settings > Frame rate.
+
 ## Starfall v0.1.4
 
 Built on Liftoff v0.1.7.4. The game code does not need to be recompiled: the launcher offers a quick update.

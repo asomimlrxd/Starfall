@@ -55,8 +55,8 @@ PRESET_NOTES = {
 FPS_MODES = {"30 (reference)": 0, "30 (async replay)": 30, "60 (experimental)": 60}
 FPS_CHOICES = tuple(FPS_MODES)
 FPS_WARNINGS = {
-    "30 (reference)": "30 FPS: the game's own pace. Recommended.",
-    "30 (async replay)": "30 FPS with Vulkan replay on a separate thread. It can reduce cinematic slowdowns on busy CPUs. "
+    "30 (reference)": "30 FPS: the game's own pace, with the Vulkan replay on the game's thread.",
+    "30 (async replay)": "30 FPS with Vulkan replay on a separate thread. Recommended: it can reduce slowdowns on busy CPUs. "
                          "Timing is experimental.",
     "60 (experimental)": "60 FPS EXPERIMENTAL: real frames at the game's normal speed. Co-op may stay below 60, and stutter or "
                          "timing glitches remain possible.",
