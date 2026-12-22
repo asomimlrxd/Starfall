@@ -17,3 +17,12 @@ tests/** linguist-documentation
 tools/steamdeck/*.script* text eol=lf
 tools/steamdeck/profiles/** text eol=lf
 *.desktop text eol=lf
+
+# Starfall leaves LAN co-op out for now: its tools, tests and documents stay in the tree, not in the release archives
+tools/native_lan export-ignore
+tests/native_lan export-ignore
+docs/LAN_*.md export-ignore
+docs/NATIVE_LAN*.md export-ignore
+launcher/lan.py export-ignore
+# Liftoff's LAN test kit marker: it would keep a Starfall kit's profiles in portable-data instead of the player's own data folder
+portable.txt export-ignore

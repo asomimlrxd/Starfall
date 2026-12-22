@@ -72,6 +72,26 @@ def scrub(value, paths=()):
                   r"[0-9a-fA-F:]*:[0-9a-fA-F:]*:[0-9a-fA-F:]*)(?![\w:.])", hide_ip, value)
 
 
+# The lines of a session's Orbitals.log that answer most reports (controllers, GPU, errors). Players who install through
+# RecompLauncher send its copy of the launcher log, not the game's: finish_session writes these lines there.
+GAME_LOG_LINES = re.compile(r"^(?:\[[ 0-9.]+\] )?(?:gamepads:|hid:|keyboard|mouse:|\[vk\] device:|\[vk\] driver properties:|"
+                            r".*\b(?:error|fatal|device lost|crash|exception|stall)\b)", re.IGNORECASE)
+GAME_LOG_READ = 8 * 1_048_576
+
+
+def game_log_summary(run, limit=40):
+    """Each matching line once (first time seen, how many times), without personal folders."""
+    with read_local(run, Path("Orbitals.log")) as stream:
+        text = stream.read(GAME_LOG_READ).decode("utf-8", errors="replace")
+    first, count = {}, {}
+    for line in text.splitlines():
+        if len(line) <= LOG_LINE_LIMIT and GAME_LOG_LINES.match(line):
+            key = re.sub(r"^\[[ 0-9.]+\] ", "", line)
+            first.setdefault(key, line)
+            count[key] = count.get(key, 0) + 1
+    return [scrub(first[key] + (f" (x{count[key]})" if count[key] > 1 else "")) for key in list(first)[:limit]]
+
+
 def system_info():
     info = {"os": platform.system(), "os_release": platform.release(),
             "os_version": platform.version(), "architecture": platform.machine()}
@@ -234,7 +254,7 @@ def create_report(fields, include, profiles, game=None, run=None, *, selected_sa
             key: source.get(key) for key in ("gfx_preset", "mode", "display", "size", "upscale", "vsync", "volume", "keyboard", "fps",
                                              "tv_resolution", "stretch_wide", "button_layout", "wb_gpu",
                                              "sync_target_fence", "completion_wake", "fps_unlocked",
-                                             "wb_base_device", "precise_fma")
+                                             "wb_base_device", "precise_fma", "no_dcc", "pass_barrier_every")
         })
     log_root = run or (game.root if game else None)
     if include.get("game_logs"):

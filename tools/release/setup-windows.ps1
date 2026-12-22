@@ -139,8 +139,6 @@ try {
   $compileArgs = @($GameData, '-o', 'Orbitals', '--outdir', $game, '--runtime', $runtime, '--cc', $compiler,
                    '--target', 'win64', '--backend', 'win32', '-O', $opt, '--jobs', $Jobs,
                    '--native')   # Starfall: compiled on the PC that plays it; FMA/AVX in place of run-time checks (game audio +20%)
-  # shortcut: --native turns the object cache off (objects depend on this CPU), so a code update recompiles everything;
-  # key the cache by the resolved CPU features if rebuild time matters
   & $py -B switchrecomp.py @compileArgs --check-module
   $reuseCode = -not ($Rebuild -or $RebuildCode -or $LASTEXITCODE)
   if (-not $reuseCode) {

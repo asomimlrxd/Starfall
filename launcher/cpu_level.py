@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 LEVEL_FLAG = "-march=x86-64-v3"
+NATIVE_FLAG = "-march=native"   # Starfall's setup (setup-windows.ps1 --native): built for the PC that plays it
 LINUX_FLAGS = {"avx", "avx2", "bmi1", "bmi2", "fma", "f16c", "movbe", "abm", "osxsave"}
 PROBE = 'int main(void){__builtin_cpu_init();return __builtin_cpu_supports("x86-64-v3")?0:3;}\n'
 
@@ -59,8 +60,8 @@ def module_flags(manifest):
         compile_flags = manifest["inputs"]["options"]["compile"]
     except (KeyError, TypeError):
         return []
-    return [LEVEL_FLAG] if LEVEL_FLAG in compile_flags else []
+    return [flag for flag in (LEVEL_FLAG, NATIVE_FLAG) if flag in compile_flags][:1]
 
 
 def module_runs_here(manifest):
-    return not module_flags(manifest) or supports_v3()
+    return module_flags(manifest) != [LEVEL_FLAG] or supports_v3()   # a -march=native module was built on this PC

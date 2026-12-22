@@ -46,6 +46,10 @@ uint64_t plat_ram_bytes(void);
 /* Entropy (BCryptGenRandom) */
 void plat_random(void *out, size_t n);
 
+/* An environment variable in UTF-8, into buf; NULL (and buf empty) when unset, empty or too long. Windows' getenv gives the ANSI code page, which loses
+   the paths of folders whose names it can't spell (the cache paths the launcher passes): this reads the variable wide */
+const char *plat_getenv_u8(const char *name, char *buf, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

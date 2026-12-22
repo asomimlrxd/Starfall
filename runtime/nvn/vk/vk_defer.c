@@ -1,4 +1,4 @@
-// Deferred recording (on unless NXRT_VK_DEFER=0): the replay's Vulkan commands are recorded into the real command buffers by a thread of their own.
+// Deferred recording (on from 8 logical processors; NXRT_VK_DEFER=0 / 1 forces it off / on): the replay's Vulkan commands are recorded into the real command buffers by a thread of their own.
 //
 // The translation of an NVN submission spends about a quarter of its time inside the driver (vkCmd* calls and descriptor set updates), on the thread that
 // also resolves every binding. With this on, that thread writes each command, with copies of everything its pointers point at, into a ring (a few dozen
@@ -11,6 +11,8 @@
 // Objects a deferred command refers to live until the GPU has completed it (views, buffers and sets are retired after completion), so the copies stay valid.
 //
 // The ring is single producer (the recording thread), single consumer (the recorder). A call that does not fit waits for the recorder to catch up.
+// The hand-off itself has to cost far less than the driver call it moves (tens of thousands a frame): records are published in blocks of BATCH bytes
+// (and at a slot's end, and before any wait), the two positions sit on cache lines of their own, and the ring is small enough to stay in the cache.
 #include "vk_internal.h"
 #include "vk_fn.h"
 #include <process.h>
@@ -28,7 +30,7 @@ enum {
     D_BIND_PIPE, D_SET_VP, D_SET_SC, D_DRAW, D_PUSH, D_BIND_SETS, D_BIND_VB2, D_BIND_IB, D_DRAW_IDX, D_DRAW_IND, D_DRAW_IDX_IND, D_DRAW_IND_CNT, D_DRAW_IDX_IND_CNT,
     D_DISPATCH, D_DISPATCH_IND, D_CLEAR_ATT, D_RESOLVE, D_BEGIN_Q, D_END_Q, D_RESET_QP, D_VP_CNT, D_SC_CNT, D_LINE_W, D_DEPTH_BIAS, D_BLEND_CONST,
     D_ST_CMASK, D_ST_WMASK, D_ST_REF, D_CULL, D_FRONT, D_TOPO, D_DT, D_DW, D_DCMP, D_DBT, D_ST_TEST, D_ST_OP, D_RD, D_BIAS_EN, D_RESTART, D_TS2, D_MESH,
-    D_VERTEX_INPUT, D_BLEND_EN, D_BLEND_EQ, D_WMASK, D_LOGIC_EN, D_LOGIC, D_A2C, D_POLY, D_DCLAMP, D_PATCH, D_CHECKPOINT, D_PUSH_SET, D_EXEC_WHEN,
+    D_VERTEX_INPUT, D_BLEND_EN, D_BLEND_EQ, D_WMASK, D_LOGIC_EN, D_LOGIC, D_A2C, D_POLY, D_DCLAMP, D_PATCH, D_CHECKPOINT, D_PUSH_SET, D_EXEC_WHEN, D_HOSTCOPY,
 };
 
 // ---------- The real entry points (the recorder calls these; the globals point at the thunks below while deferral is on) ----------
@@ -54,10 +56,11 @@ static struct {
 static VkCommandBuffer g_dcb[4]; static _Atomic int g_ndcb;   // the recording slot's buffers (written by the recording thread only)
 static DWORD g_dtid;                                          // the thread that records them (its vkUpdateDescriptorSets are deferred)
 static int g_on;
-static _Atomic uint64_t g_w, g_r;   // bytes written (published) and read, ever (the ring, below)
-static uint64_t g_wl;               // the producer's position (published to g_w in batches, d_flush)
+static _Alignas(128) _Atomic uint64_t g_w;   // bytes published, ever (the ring, below)
+static _Alignas(128) _Atomic uint64_t g_r;   // bytes read, ever
+static _Alignas(128) uint64_t g_wl;          // the producer's own position, and what it last published and last saw of g_r
+static uint64_t g_wpub, g_rseen;
 static void d_flush(void);
-// Called on the recording thread only: everything it wrote, published or not, reaches the recorder first
 static void drain(void) { d_flush(); while (atomic_load(&g_r) != g_wl) SwitchToThread(); }
 // 1: cb belongs to the submission being recorded (into the ring). A call for any other buffer goes to the driver; if it comes from the recording thread while the ring
 // still holds work, that work is recorded first (a one-shot this thread records, e.g. a texture's first upload, may use descriptor sets whose updates are still queued)
@@ -68,11 +71,11 @@ static inline int deferred(VkCommandBuffer cb) {
 }
 
 // ---------- The ring ----------
-enum { RB = 64u << 20 };
+enum { RB = 4u << 20, BATCH = 32u << 10 };
 static uint8_t *g_rb;
 static SRWLOCK g_lk = SRWLOCK_INIT; static CONDITION_VARIABLE g_cv_data = CONDITION_VARIABLE_INIT, g_cv_room = CONDITION_VARIABLE_INIT;
 static _Atomic int g_rec_sleeps, g_prod_waits;
-static _Atomic uint64_t s_calls, s_bytes, s_waits;
+static uint64_t s_calls; static _Atomic uint64_t s_waits;
 typedef struct { uint32_t id, size; } dhdr;   // size: of the whole record, header included, a multiple of 8
 
 static uint8_t *d_alloc(uint32_t id, size_t payload) {
@@ -80,32 +83,28 @@ static uint8_t *d_alloc(uint32_t id, size_t payload) {
     for (;;) {
         uint64_t at = g_wl % RB, need = size;
         if (at + size > RB) need += RB - at;   // and a wrap record before it
-        if (g_wl + need - atomic_load_explicit(&g_r, memory_order_acquire) <= RB) {
+        if (g_wl + need - g_rseen > RB) g_rseen = atomic_load_explicit(&g_r, memory_order_acquire);
+        if (g_wl + need - g_rseen <= RB) {
             if (at + size > RB) { ((dhdr *)(g_rb + at))->id = D_WRAP; ((dhdr *)(g_rb + at))->size = (uint32_t)(RB - at); g_wl += RB - at; at = 0; }
             dhdr *h = (dhdr *)(g_rb + at); h->id = id; h->size = size;
             return (uint8_t *)(h + 1);
         }
-        atomic_fetch_add(&s_waits, 1);   // full: wait for the recorder (which can only free what it has been given)
+        atomic_fetch_add(&s_waits, 1);   // full: wait for the recorder
         d_flush();
         AcquireSRWLockExclusive(&g_lk); atomic_store(&g_prod_waits, 1);
         if (g_wl + need - atomic_load(&g_r) > RB) SleepConditionVariableSRW(&g_cv_room, &g_lk, 1, 0);
         atomic_store(&g_prod_waits, 0); ReleaseSRWLockExclusive(&g_lk);
     }
 }
-// Publishing every record moved g_w's cache line between the two threads ~70k times a frame (d_publish was 6.8% of the translation thread). Records are
-// published in batches of PUBLISH_BYTES, and always before the producer waits for the recorder (drain, a full ring) and at the end of a submission (vkd_end)
-enum { PUBLISH_BYTES = 4096 };
-static uint64_t g_wpub;   // the last position stored in g_w (producer only)
-static void d_flush(void) {
-    if (g_wl == g_wpub) return;
+static void d_flush(void) {   // everything written so far becomes the recorder's
+    if (g_wpub == g_wl) return;
     g_wpub = g_wl;
-    atomic_store_explicit(&g_w, g_wl, memory_order_release);
-    if (atomic_load_explicit(&g_rec_sleeps, memory_order_acquire)) { AcquireSRWLockExclusive(&g_lk); WakeConditionVariable(&g_cv_data); ReleaseSRWLockExclusive(&g_lk); }
+    atomic_store(&g_w, g_wl);   // sequentially consistent with the recorder's "going to sleep" flag below
+    if (atomic_load(&g_rec_sleeps)) { AcquireSRWLockExclusive(&g_lk); WakeConditionVariable(&g_cv_data); ReleaseSRWLockExclusive(&g_lk); }
 }
-static void d_publish(void) {
-    uint64_t at = g_wl % RB; g_wl += ((dhdr *)(g_rb + at))->size;
-    atomic_store_explicit(&s_calls, atomic_load_explicit(&s_calls, memory_order_relaxed) + 1, memory_order_relaxed);   // one writer: no locked add
-    if (g_wl - g_wpub >= PUBLISH_BYTES) d_flush();
+static inline void d_publish(void) {
+    uint64_t at = g_wl % RB; g_wl += ((dhdr *)(g_rb + at))->size; s_calls++;
+    if (g_wl - g_wpub >= BATCH) d_flush();
 }
 // payload writers
 #define PUT(p, v) do { memcpy((p), &(v), sizeof (v)); (p) += (sizeof (v) + 7) & ~(size_t)7; } while (0)
@@ -115,6 +114,11 @@ static void d_publish(void) {
 #define SZ(T) ((sizeof(T) + 7) & ~(size_t)7)
 #define SZN(T, n) (((size_t)(n) * sizeof(T) + 7) & ~(size_t)7)
 
+// research/xperf-phase5 host_copy: a copy from guest memory into a staging buffer the deferred command buffer cb reads, done by the recorder thread in
+// the command order (before the vkCmdCopyBuffer that follows it, and before the submission reaches the queue: the slot is handed over once the recorder
+// has ended it). 1: queued; 0: not deferred (the caller copies now). The translation thread no longer spends its time in the bytes themselves
+typedef void (*vkd_copy_fn)(void *dst, const void *src, size_t n);
+int vkd_host_copy(VkCommandBuffer cb, void *dst, const void *src, size_t n, vkd_copy_fn fn);
 // ---------- Thunks: deferred buffers into the ring, everything else to the driver ----------
 // Scalar commands: up to 6 arguments, each stored in an 8-byte word
 #define TH0(name, ID) static VKAPI_ATTR void VKAPI_CALL t_##name(VkCommandBuffer cb) { if (!deferred(cb)) { R.name(cb); return; } \
@@ -358,6 +362,7 @@ static void run(uint32_t id, uint8_t *p) {
         ri.pColorAttachments = ri.colorAttachmentCount ? ca : NULL; ri.pDepthAttachment = ri.pDepthAttachment ? d : NULL; ri.pStencilAttachment = ri.pStencilAttachment ? s : NULL;
         R.vkCmdBeginRendering(cb, &ri); break; }
     case D_END_RENDERING: R.vkCmdEndRendering(cb); break;
+    case D_HOSTCOPY: { GET(p, void *, dst); GET(p, const void *, src); GET(p, size_t, n); GET(p, vkd_copy_fn, fn); fn(dst, src, n); break; }
     case D_BIND_PIPE: { GET(p, VkPipelineBindPoint, bp); GET(p, VkPipeline, pl); R.vkCmdBindPipeline(cb, bp, pl); break; }
     case D_SET_VP: { GET(p, uint32_t, f); GET(p, uint32_t, n); R.vkCmdSetViewport(cb, f, n, (const VkViewport *)p); break; }
     case D_SET_SC: { GET(p, uint32_t, f); GET(p, uint32_t, n); R.vkCmdSetScissor(cb, f, n, (const VkRect2D *)p); break; }
@@ -423,8 +428,8 @@ static unsigned __stdcall recorder_main(void *arg) {
     (void)arg; SetThreadDescription(GetCurrentThread(), L"vk recorder"); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     for (;;) {
         uint64_t r = atomic_load_explicit(&g_r, memory_order_relaxed), w = atomic_load_explicit(&g_w, memory_order_acquire);
-        if (r == w) {   // empty: spin a little (the producer is usually mid-submission), then sleep until data comes
-            for (int i = 0; i < 2000 && r == (w = atomic_load_explicit(&g_w, memory_order_acquire)); i++) YieldProcessor();
+        if (r == w) {   // empty: a short spin, then sleep. Spinning through the gaps kept a core busy two thirds of the time
+            for (int i = 0; i < 100 && r == (w = atomic_load_explicit(&g_w, memory_order_acquire)); i++) YieldProcessor();
             if (r == w) {
                 AcquireSRWLockExclusive(&g_lk); atomic_store(&g_rec_sleeps, 1);
                 if (r == atomic_load(&g_w)) SleepConditionVariableSRW(&g_cv_data, &g_lk, 2, 0);
@@ -433,11 +438,12 @@ static unsigned __stdcall recorder_main(void *arg) {
             }
         }
         static unsigned nb; int meas = !(nb++ & 63); uint64_t t0 = meas ? now_ns() : 0; ULONG64 c0 = 0, c1 = 0; if (meas) QueryThreadCycleTime(GetCurrentThread(), &c0);
+        uint64_t rpub = r;
         while (r != w) {
             dhdr *h = (dhdr *)(g_rb + r % RB);
             if (h->id != D_WRAP) run(h->id, (uint8_t *)(h + 1));
             r += h->size;
-            atomic_store_explicit(&g_r, r, memory_order_release);
+            if (r - rpub >= BATCH) atomic_store_explicit(&g_r, rpub = r, memory_order_release);
         }
         atomic_store_explicit(&g_r, r, memory_order_release);
         if (atomic_load(&g_prod_waits)) { AcquireSRWLockExclusive(&g_lk); WakeConditionVariable(&g_cv_room); ReleaseSRWLockExclusive(&g_lk); }
@@ -448,9 +454,10 @@ static unsigned __stdcall recorder_main(void *arg) {
 
 // ---------- Interface (vk_submit.c, vk_dev.c) ----------
 int vkd_on(void) { return g_on; }
-// On by default (Starfall): co-op corridor, RTX 4060 Laptop, replay 10.1 -> 8.0 us a draw with the batched publish. NXRT_VK_DEFER=0 turns it off
 void vkd_install(void) {   // after the device entry points are loaded
-    const char *e = getenv("NXRT_VK_DEFER"); if (e && atoi(e) <= 0) return;
+    // With few processors the second thread's own cost outweighs what it moves (measured, co-op: two P-cores -3 %, four +2 %, translation thread -12 to -15 %)
+    int plat_ncpu(void); const char *e = getenv("NXRT_VK_DEFER");
+    if (e ? atoi(e) <= 0 : plat_ncpu() < 8) return;
     if (!(g_rb = VirtualAlloc(NULL, RB, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) { VKRED("deferred recording: no memory for its ring: off"); return; }
 #define SWAP(n) R.n = n; if (n) n = t_##n;
     SWAP(vkCmdPipelineBarrier2) SWAP(vkCmdCopyBuffer) SWAP(vkCmdCopyBufferToImage) SWAP(vkCmdCopyImageToBuffer) SWAP(vkCmdCopyImage) SWAP(vkCmdBlitImage)
@@ -491,4 +498,14 @@ void vkd_exec_when(VkCommandBuffer cb, volatile LONG *done, VkCommandBuffer *sec
     uint8_t *p = d_alloc(D_EXEC_WHEN, 40); PUT(p, cb); PUT(p, done); PUT(p, sec); PUT(p, fn); PUT(p, arg); d_publish();
 }
 int vkd_deferred(VkCommandBuffer cb) { return g_on && deferred(cb); }
-void vkd_stats(uint64_t *calls, uint64_t *bytes_waits, uint64_t *rec_ns, uint64_t *rec_cyc) { *calls = atomic_load(&s_calls); *bytes_waits = atomic_load(&s_waits); *rec_ns = atomic_load(&s_rec_ns); *rec_cyc = atomic_load(&s_rec_cyc); }
+// For code that records into the submission's buffers through entry points of its own (a library such as AMD's FSR loads the driver's
+// functions itself, so its calls would bypass the ring): everything queued is recorded first, then that code may call the driver directly
+// from the recording thread while the recorder is idle. Only the thread recording the submission may call this.
+void vkd_drain(void) { if (g_on) drain(); }
+void vkd_stats(uint64_t *calls, uint64_t *bytes_waits, uint64_t *rec_ns, uint64_t *rec_cyc) { *calls = s_calls; *bytes_waits = atomic_load(&s_waits); *rec_ns = atomic_load(&s_rec_ns); *rec_cyc = atomic_load(&s_rec_cyc); }
+int vkd_host_copy(VkCommandBuffer cb, void *dst, const void *src, size_t n, vkd_copy_fn fn) {
+    static int on = -1; if (on < 0) on = vkc_int("host_copy", 0);
+    if (!on || !g_on || !deferred(cb)) return 0;
+    uint8_t *p = d_alloc(D_HOSTCOPY, 40); PUT(p, cb); PUT(p, dst); PUT(p, src); PUT(p, n); PUT(p, fn); d_publish();
+    return 1;
+}

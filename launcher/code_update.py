@@ -17,9 +17,8 @@ FAST = "Quick update"
 RECOMPILE = "Recompilation required (estimated 20–60 minutes)"
 READY = "Already built"
 # Why a recompilation is needed when the kit's game-code contract changed (module_build.runtime_contract). Keep it to the latest change.
-CONTRACT_CHANGE = ("This version corrects how the game's multiply-add math is rounded: the console rounds a fused multiply-add "
-                   "once and a separate multiply and add twice, and the previous game code sometimes did the other. The game code "
-                   "has to be compiled again, once.")
+CONTRACT_CHANGE = ("This version makes the recompiled game code faster (math and condition flags handled inline, memory copies "
+                   "as host calls). The game code has to be compiled again, once.")
 KEPT = "Saves, settings and shader caches are kept, and the current game code stays until the new one passes its checks."
 
 
@@ -93,9 +92,7 @@ def plan(game, source=None):
         flags = sw.extra_cflags("gcc")
         if flags:
             return RECOMPILE
-        flags = cpu_level.module_flags(saved)   # a module built for this processor (Tools > Performance) stays one
-        if not flags and "-march=native" in saved["inputs"]["options"].get("compile", ()):
-            flags = ["-march=native"]   # Starfall's setup builds with --native: compared as built, so a new runtime is a quick update
+        flags = cpu_level.module_flags(saved)   # a module built for this processor (Tools > Performance, Starfall's --native) stays one
         if not cpu_level.module_runs_here(saved):
             return RECOMPILE
         installed_compiler = saved["inputs"]["compiler"]
@@ -111,10 +108,14 @@ def plan(game, source=None):
             return RECOMPILE
         # Playback records more optimization hints. An existing module was built with the
         # hints in its verified manifest. A full rebuild can use newly collected hints.
+        # The options a module records depend on the compiler that built it: compare with the same one. Windows Clang: the kit's zig.
+        # Native Linux Clang: zig, wherever it was. A cross build records "gcc" without the GCC-only flags (build.py).
+        options_cc = None if cross or not module_clang(saved) else (str(cc) if cc else "zig")
         expected = sw.orbitals_inputs(exefs, romfs, saved["inputs"]["hints"],
-                                      core.WINDOWS, compiler, flags, compiler_environment=environment)
+                                      core.WINDOWS, compiler, flags, compiler_environment=environment, cc=options_cc)
         if cross:
             expected["options"]["cross_recipe"] = build.source_hash(("tools/steamdeck/cross/build.py",))
+            expected["options"]["compile"] = [flag for flag in expected["options"]["compile"] if flag not in CROSS_DROPPED_FLAGS]
         if saved["inputs"] != expected or not build.verified_module(module, saved, contract):
             return RECOMPILE
     except (AttributeError, OSError, ValueError, KeyError, subprocess.SubprocessError):
@@ -254,10 +255,19 @@ def module_clang(saved):
         return False
 
 
+# tools/steamdeck/cross/build.py records a cross-built module's options for "gcc" with these GCC-only flags taken out (zig cc is Clang)
+CROSS_DROPPED_FLAGS = ("-fno-gcse", "-fno-tree-pre", "-fno-tree-vrp", "-fno-thread-jumps", "-fno-schedule-insns2")
+
+
 def zig_path():
     if core.WINDOWS:
         return core.REPO / "tools/linux-cross/zig-x86_64-windows-0.15.2/zig.exe"
     return core.REPO / "tools/linux-cross/zig-x86_64-linux-0.15.2/zig"
+
+
+def recompile_with_clang(manifest):
+    """The installed module's compiler, so a recompilation reuses its objects; Clang for a first build (#62)."""
+    return manifest is None or manifest["inputs"]["compiler"].get("driver") == "zig-cc"
 
 
 def apply(game, choice, *, install_dir=None, on_progress=lambda *args: None, managed=None, cpu_flags=None, task=None, clang=None, local=None):
@@ -290,14 +300,13 @@ def apply(game, choice, *, install_dir=None, on_progress=lambda *args: None, man
                     if (root / name).is_file():
                         shutil.copy2(root / name, stage / name)
                 with core.instance_lock(install_dir):
+                    saved_manifest = build.read_manifest(root / core.MODULE)
                     if cpu_flags is None:
-                        saved_manifest = build.read_manifest(root / core.MODULE)
                         cpu_flags = cpu_level.module_flags(saved_manifest) if saved_manifest and cpu_level.module_runs_here(
                             saved_manifest) else []
-                    if clang is None:   # a recompilation keeps the installed module's compiler unless asked otherwise
-                        saved_manifest = build.read_manifest(root / core.MODULE)
-                        clang = bool(saved_manifest) and module_clang(saved_manifest)
-                    if cpu_flags and not cpu_level.supports_v3():
+                    if clang is None:
+                        clang = recompile_with_clang(saved_manifest)
+                    if cpu_level.LEVEL_FLAG in cpu_flags and not cpu_level.supports_v3():
                         raise core.LauncherError("This processor lacks AVX2: choose game code for any processor.")
                     core.install_from_files(data, install_dir, on_progress, game_dir=stage, cflags=cpu_flags, task=task, clang=clang,
                                             object_cache=root / "Orbitals_build/objects-v1", local=local)

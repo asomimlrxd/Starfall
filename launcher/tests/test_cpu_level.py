@@ -32,6 +32,20 @@ class CpuLevelTest(unittest.TestCase):
             self.assertFalse(cpu_level.module_runs_here(tuned))
             self.assertTrue(cpu_level.module_runs_here({"inputs": {"options": {"compile": ["-O2"]}}}))
 
+    def test_a_recompilation_keeps_the_installed_compiler(self):
+        gcc = {"inputs": {"compiler": {"version": "x86_64-w64-mingw32-gcc 15.1"}}}
+        clang = {"inputs": {"compiler": {"version": "clang 20", "driver": "zig-cc"}}}
+        self.assertFalse(code_update.recompile_with_clang(gcc))
+        self.assertTrue(code_update.recompile_with_clang(clang))
+        self.assertTrue(code_update.recompile_with_clang(None))   # nothing installed yet: Clang (#62)
+
+    def test_a_native_module_keeps_its_flag(self):
+        # Starfall's setup builds with --native: a recompilation (Optimize now) keeps it, so the objects are reused
+        native = {"inputs": {"options": {"compile": ["-O2", "-march=native"]}}}
+        self.assertEqual(cpu_level.module_flags(native), [cpu_level.NATIVE_FLAG])
+        with mock.patch.object(cpu_level, "supports_v3", return_value=False):
+            self.assertTrue(cpu_level.module_runs_here(native))
+
     def test_a_tuned_module_is_refused_on_a_processor_without_avx2(self):
         tuned = {"schema": 1, "inputs": {"options": {"compile": ["-march=x86-64-v3"]}}}
         game = mock.Mock(root=Path("nowhere"), exe=Path("nowhere/Orbitals.exe"))

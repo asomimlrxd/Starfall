@@ -167,7 +167,7 @@ class FilesPage:
         row = tk.Frame(body, bg=body.cget("bg"))
         row.pack(anchor="w", pady=(px(4), px(6)))
         label(row, "Game-code compiler", bg=body.cget("bg"), color=INK).pack(side="left", padx=(0, px(10)))
-        compiler = ttk.Combobox(row, textvariable=app.install_compiler, values=("GCC", "Clang"), width=12,
+        compiler = ttk.Combobox(row, textvariable=app.install_compiler, values=("Clang", "GCC"), width=12,
                                 state="disabled" if busy else "readonly")
         compiler.pack(side="left")
 

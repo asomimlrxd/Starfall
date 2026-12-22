@@ -226,14 +226,18 @@ static void nvn_hle_install(u64 (*find)(const char*)){
 #endif
     if(getenv("SWR_PYTHON")) snprintf(py,sizeof py,"%s",getenv("SWR_PYTHON"));
     if(!sc[0] || getenv("SWR_NO_NXS_LIVE")) LOG("nvn: no live shader translator (tools/nxshader/nxs_live.py not found): only shaders already in the cache are drawn\n");
-    else { const char* cache=getenv("NXRT_SHADER_CACHE"); char dump[1300]; snprintf(dump,sizeof dump,"%s" SWR_SEP "dumps",cache);
+    else { extern const char* plat_getenv_u8(const char*,char*,size_t); char cache[1100], dump[1300]; plat_getenv_u8("NXRT_SHADER_CACHE",cache,sizeof cache);   /* UTF-8, as nxs_rt.c reads it */
+      snprintf(dump,sizeof dump,"%s" SWR_SEP "dumps",cache);
       int started=0;
       char pid[32], since[32]; snprintf(pid,sizeof pid,"%d",(int)getpid());
       snprintf(since,sizeof since,"%lld",(long long)time(NULL));
 #ifdef _WIN32
-      char cmd[6000]; snprintf(cmd,sizeof cmd,"\"%s\" -I \"%s\" --dump \"%s\" --cache \"%s\" --parent %s --since %s",py,sc,dump,cache,pid,since);
-      STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si,0,sizeof si); si.cb=sizeof si;
-      if(CreateProcessA(NULL,cmd,NULL,NULL,FALSE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS,NULL,NULL,&si,&pi)){
+      /* py and sc are in the ANSI code page (g_exedir), the cache in UTF-8 and maybe outside it: a UTF-16 command line carries both */
+      wchar_t w[4][1400], cmd[6000]; MultiByteToWideChar(CP_ACP,0,py,-1,w[0],1400); MultiByteToWideChar(CP_ACP,0,sc,-1,w[1],1400);
+      MultiByteToWideChar(CP_UTF8,0,dump,-1,w[2],1400); MultiByteToWideChar(CP_UTF8,0,cache,-1,w[3],1400);
+      _snwprintf(cmd,6000,L"\"%ls\" -I \"%ls\" --dump \"%ls\" --cache \"%ls\" --parent %hs --since %hs",w[0],w[1],w[2],w[3],pid,since); cmd[5999]=0;
+      STARTUPINFOW si; PROCESS_INFORMATION pi; memset(&si,0,sizeof si); si.cb=sizeof si;
+      if(CreateProcessW(NULL,cmd,NULL,NULL,FALSE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS,NULL,NULL,&si,&pi)){
         extern void nxs_set_live_process(void*);
         CloseHandle(pi.hThread); nxs_set_live_process(pi.hProcess); started=1;
       }
@@ -243,7 +247,11 @@ static void nvn_hle_install(u64 (*find)(const char*)){
         if(!posix_spawnp(&p,py,NULL,NULL,av,environ)) started=1; else LOG("nvn: the live shader translator didn't start: is python3 there?\n"); }
 #endif
       if(started){
+#ifdef _WIN32
+        SetEnvironmentVariableW(L"NXRT_SHADER_DUMP",w[2]);   /* nxs_rt.c reads it wide; _putenv would take the ANSI code page */
+#else
         char e2[1400]; snprintf(e2,sizeof e2,"NXRT_SHADER_DUMP=%s",dump); _putenv(e2);
+#endif
         _putenv("SWR_NXS_LIVE=1"); LOG("nvn: live shader translator started (%s)\n",sc);
       }
     } }
@@ -292,4 +300,10 @@ void nvn_fps_counter_set(int enabled, int corner){ (void)enabled; (void)corner; 
 void nvn_vsync_set(int enabled){ (void)enabled; }
 int nvn_upscale_get(void){ return 0; }
 void nvn_upscale_set(int mode){ (void)mode; }
+int nvn_temporal_get(void){ return 0; }
+void nvn_temporal_set(int choice){ (void)choice; }
+int nvn_temporal_available(int choice){ (void)choice; return 0; }
+int nvn_framegen_get(void){ return 0; }
+void nvn_framegen_set(int on){ (void)on; }
+int nvn_framegen_available(void){ return 0; }
 #endif

@@ -99,7 +99,7 @@ class NavigationTest(LauncherWindow):
     def test_the_title_screen_the_settings_and_back(self):
         app = self.window()
         self.focused(app)
-        self.navigate(app, "down")
+        self.navigate(app, "down")   # Starfall: the entries after PLAY are one row, LAN CO-OP is left out
         self.assertEqual(self.title(app).selected.label, "SETTINGS")
         self.navigate(app, "south")
         self.assertEqual(app.active_page, "Graphics")

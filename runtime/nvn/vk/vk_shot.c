@@ -1,5 +1,6 @@
 // Screenshots (vk_shot.h). PNG from the specification (RFC 2083): IHDR, one IDAT holding a zlib stream of stored deflate blocks (RFC 1950 / 1951), IEND.
 #include "vk_shot.h"
+#include "plat.h"
 #include "vk_tex.h"
 #include "vk_submit.h"
 #include "vk_present.h"
@@ -227,8 +228,8 @@ void vks_shot_init(void) {
     if ((e = getenv("NXRT_VK_SHOT_EVERY"))) g_every = strtoull(e, NULL, 0);
     if ((e = getenv("NXRT_VK_SHOT_FROM"))) g_every_from = strtoull(e, NULL, 0);
     if ((e = getenv("NXRT_VK_SHOT_TO"))) g_every_to = strtoull(e, NULL, 0);
-    if ((e = getenv("NXRT_VK_SHOT_FILE"))) snprintf(g_file, sizeof g_file, "%s", e);
-    if ((e = getenv("NXRT_VK_SHOT_DIR"))) { snprintf(g_dir, sizeof g_dir, "%s", e); wchar_t w[1100]; MultiByteToWideChar(CP_UTF8, 0, g_dir, -1, w, 1100); CreateDirectoryW(w, NULL); }
+    plat_getenv_u8("NXRT_VK_SHOT_FILE", g_file, sizeof g_file);
+    if (plat_getenv_u8("NXRT_VK_SHOT_DIR", g_dir, sizeof g_dir)) { wchar_t w[1100]; MultiByteToWideChar(CP_UTF8, 0, g_dir, -1, w, 1100); CreateDirectoryW(w, NULL); }
     g_window = (e = getenv("NXRT_VK_SHOT_WINDOW")) && atoi(e);
     if (g_nat || g_every || *g_file) VKLOG("screenshots: %d presents named, every %llu, control file %s, to %s", g_nat, (unsigned long long)g_every, *g_file ? g_file : "-", *g_dir ? g_dir : "beside the log");
 }

@@ -11,12 +11,12 @@ import time
 from pathlib import Path
 
 from . import VERSION, code_update, core, nup
-from .core import (DATA, DEFAULT_SETTINGS, EXE, LOG, MODULE, WINDOWS, InstallFinalizationError, InstallationLinksMissing,
+from .core import (DATA, DEFAULT_SETTINGS, EXE, FRAME_GENERATION_ENV, LOG, MODULE, REPO, WINDOWS, InstallFinalizationError, InstallationLinksMissing,
                    LauncherError, Profiles, atomic_output, build_ids,
                    carry_saves, detect_installation, finish_session, install_fraction, installation, instance_lock,
                    install_workspace, json_bytes, launch, prepare_shaders, read_local,
                    repair_installation, safe_entry, setup_log, setup_logging, shader_preparation, stage_install,
-                   windows_install_preflight)
+                   upscaler_files_missing, windows_install_preflight)
 
 BUILD = code_update.BUILD_INFO
 PREVIOUS = ".orbitals-previous"
@@ -108,7 +108,7 @@ def shaders(game, profiles):
 
 def prepare(args, game_dir, profiles):
     games = game_dir.parent
-    clang = WINDOWS if args.compiler is None else args.compiler == "clang"   # Clang -O1 by default on Windows, as install_from_files
+    clang = args.compiler != "gcc"   # Clang unless --compiler=gcc (#62)
     info = build_info(game_dir)
     given = args.game or info.get("source")
     if not given:
@@ -263,6 +263,11 @@ def setting(text):
 
 def play(args, game, profiles):
     changes = dict(setting(text) for text in args.set)
+    wanted = profiles.settings | changes
+    if (wanted.get("upscale") in FRAME_GENERATION_ENV or wanted.get("frame_generation")) and upscaler_files_missing(game.root):
+        say("FSR temporal, DLSS and frame generation need AMD's and NVIDIA's files, which setup does not download (about 150 MB on "
+            "Windows, from their GitHub repositories). Open this installation in Starfall and choose Tools > Upscaler files > Download; "
+            "until then the game keeps its own picture.")
     process, run = launch(game, profiles, overrides=changes)
     code = process.wait()
     finish_session(run, code, Profiles(profiles.root))
@@ -285,7 +290,7 @@ def find_quiver_game(game_dir, profiles):
     return detect_installation()
 
 
-def main(argv, *, open_liftoff=None):
+def main(argv, *, open_liftoff=None, quiver_compat=False):
     parser = argparse.ArgumentParser(prog="launcher", description="Set up or play Orbitals without opening Starfall.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true", help="install from your own copy")
@@ -304,9 +309,10 @@ def main(argv, *, open_liftoff=None):
     data = args.data.resolve()
     local = data / "launcher"
     game_dir = data / "games" / "Orbitals"
-    # Quiver reads the same play manifest and passes these variables without the
-    # version variable that identifies RecompLauncher's own prepare/play protocol.
-    quiver = args.play and os.environ.get("RECOMPLAUNCHER") == "1" and not os.environ.get("RECOMPLAUNCHER_VERSION")
+    # Quiver can omit the play flag and the variables from the managed launch protocol.
+    quiver = args.play and (quiver_compat or (
+        os.environ.get("RECOMPLAUNCHER") == "1" and not os.environ.get("RECOMPLAUNCHER_VERSION")
+    ))
     try:
         with instance_lock(local), setup_logging(local):
             if os.path.lexists(game_dir.parent) and not stat.S_ISDIR(safe_entry(game_dir.parent).st_mode):

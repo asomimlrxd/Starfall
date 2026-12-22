@@ -21,6 +21,7 @@
 #include <condition_variable>
 #include <thread>
 #include <vector>
+extern "C" const char *plat_getenv_u8(const char *name, char *buf, size_t n);   // host/plat.h, which is C only
 
 extern "C" void nxrt_logf(const char *fmt, ...);
 extern "C" uint64_t now_ns(void);
@@ -179,7 +180,8 @@ static void pk_open() {   // g_pk_mu held
     const char *e = getenv("NXRT_VK_ASTC_PACK"); if (e && *e == '0') return;
     e = getenv("NXRT_VK_ASTC_PACK_MB"); g_pk_max = (uint64_t)(e && atoi(e) > 0 ? atoi(e) : 32000) << 20;
     wchar_t d[MAX_PATH], p[MAX_PATH];
-    if ((e = getenv("NXRT_VK_ASTC_PACK_DIR")) && *e) MultiByteToWideChar(CP_UTF8, 0, e, -1, d, MAX_PATH);
+    char ev[1024];
+    if ((e = plat_getenv_u8("NXRT_VK_ASTC_PACK_DIR", ev, sizeof ev))) MultiByteToWideChar(CP_UTF8, 0, e, -1, d, MAX_PATH);
     else { GetModuleFileNameW(NULL, d, MAX_PATH); wchar_t *s = wcsrchr(d, L'\\'); if (s) *s = 0; wcsncat(d, L"\\astc_cache", MAX_PATH - wcslen(d) - 1); }
     CreateDirectoryW(d, NULL);
     _snwprintf(p, MAX_PATH, L"%ls\\pack2.bin", d);
@@ -365,8 +367,8 @@ extern "C" void vka_wait_idle(void) { std::unique_lock<std::mutex> lk(g_mu); g_i
 extern "C" int vka_init(const char *dir) {
     if (dir && *dir) MultiByteToWideChar(CP_UTF8, 0, dir, -1, g_dir, MAX_PATH);
     else {
-        const char *e = getenv("NXRT_VK_CACHE_DIR"); wchar_t base[MAX_PATH] = L"";
-        if (e && *e) MultiByteToWideChar(CP_UTF8, 0, e, -1, base, MAX_PATH);
+        char v[1024]; const char *e = plat_getenv_u8("NXRT_VK_CACHE_DIR", v, sizeof v); wchar_t base[MAX_PATH] = L"";
+        if (e) MultiByteToWideChar(CP_UTF8, 0, e, -1, base, MAX_PATH);
         else { wchar_t *la = nullptr; if (SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &la) == S_OK) { _snwprintf(base, MAX_PATH, L"%ls\\pokopia-native", la); CreateDirectoryW(base, nullptr); _snwprintf(base, MAX_PATH, L"%ls\\pokopia-native\\vulkan", la); CoTaskMemFree(la); } }
         if (base[0]) { CreateDirectoryW(base, nullptr); _snwprintf(g_dir, MAX_PATH, L"%ls\\astc-bc7", base); }
     }

@@ -135,6 +135,7 @@ uint64_t plat_now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &
 uint64_t plat_realtime_ns(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 void plat_sleep_ns(uint64_t ns) { struct timespec t = {(time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull)}; while (nanosleep(&t, &t) && errno == EINTR); }
 void plat_yield(void) { sched_yield(); }
+const char *plat_getenv_u8(const char *name, char *buf, size_t n) { const char *e = getenv(name); if (!e || !*e || (size_t)snprintf(buf, n, "%s", e) >= n) return *buf = 0, NULL; return buf; }
 #else
 uint64_t plat_now_ns(void) {   // called tens of thousands of times a frame: one multiply when the counter's rate divides a second (10 MHz on current Windows), else two divisions
     static LARGE_INTEGER f; static uint64_t mul; if (!f.QuadPart) { QueryPerformanceFrequency(&f); mul = 1000000000ull % (uint64_t)f.QuadPart ? 0 : 1000000000ull / (uint64_t)f.QuadPart; }
@@ -149,6 +150,12 @@ void plat_sleep_ns(uint64_t ns) {
     if (h && d.QuadPart && SetWaitableTimer(h, &d, 0, NULL, NULL, 0)) WaitForSingleObject(h, INFINITE); else Sleep((DWORD)(ns / 1000000));
 }
 void plat_yield(void) { SwitchToThread(); }
+const char *plat_getenv_u8(const char *name, char *buf, size_t n) {
+    wchar_t wn[128], w[4096]; DWORD k;
+    if (!MultiByteToWideChar(CP_UTF8, 0, name, -1, wn, 128) || !(k = GetEnvironmentVariableW(wn, w, 4096)) || k >= 4096
+        || !WideCharToMultiByte(CP_UTF8, 0, w, -1, buf, (int)n, NULL, NULL)) return *buf = 0, NULL;
+    return buf;
+}
 #endif
 
 /* The Switch 2's NVN answers, from the game's sdk (nxnative dm/host/loader.c) */
