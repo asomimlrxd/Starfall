@@ -2,7 +2,7 @@
 // A saver thread writes it a few seconds after new pipelines stop arriving, through a temporary file and an atomic replace, so a crash or a kill
 // at any moment leaves either the previous file or the new one. The file is checked against this device's pipelineCacheUUID before use.
 #include "vk_internal.h"
-#include "plat.h"
+#include "../gfx/nvn_env_path.h"
 #include <process.h>
 #include <shlobj.h>
 #include <stdio.h>
@@ -27,8 +27,8 @@ void vkpc_use_begin(void) { if (g_pc.guard) AcquireSRWLockShared(&g_pc.lk); }
 void vkpc_use_end(void) { if (g_pc.guard) ReleaseSRWLockShared(&g_pc.lk); }
 
 static int cache_dir(wchar_t *out, size_t n) {
-    char v[1024]; const char *e = plat_getenv_u8("NXRT_VK_CACHE_DIR", v, sizeof v);
-    if (e) { MultiByteToWideChar(CP_UTF8, 0, e, -1, out, (int)n); CreateDirectoryW(out, NULL); return 0; }
+    NVN_ENV_PATH(e, "NXRT_VK_CACHE_DIR");
+    if (e && *e) { MultiByteToWideChar(CP_UTF8, 0, e, -1, out, (int)n); CreateDirectoryW(out, NULL); return 0; }
     wchar_t *la = NULL;
     if (SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &la) != S_OK) return -1;
     _snwprintf(out, n, L"%ls\\pokopia-native", la); CreateDirectoryW(out, NULL);

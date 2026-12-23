@@ -1,4 +1,5 @@
 """Clang (zig cc) as the optional game-code compiler: the driver, the setup switch and a module's compiler kept on recompilation."""
+import os
 import sys
 import tempfile
 import unittest
@@ -28,9 +29,23 @@ class ClangTest(unittest.TestCase):
     def test_the_processor_query_makes_no_object(self):
         """zig cc -### -c exits 1: it looks for the object that -### never makes, and every --native build with Clang stopped there."""
         with mock.patch.object(switchrecomp, "compiler_output", return_value=b'"-cc1" "-E" "-target-cpu" "znver4"') as query:
-            self.assertEqual(len(switchrecomp.native_target("zig", ["-march=native"])), 1)
+            self.assertEqual(len(switchrecomp.native_target("zig", ["-march=native"], {})), 1)
         self.assertIn("-###", query.call_args.args)
         self.assertNotIn("-c", query.call_args.args)
+
+    def test_the_processor_is_part_of_the_object_key(self):
+        def key(target, flags=("-march=native",)):
+            switchrecomp._contexts.clear()
+            with mock.patch.object(switchrecomp, "_object_cache_context", return_value="context"), \
+                    mock.patch.object(switchrecomp, "native_target", return_value=[target]):
+                return switchrecomp.object_cache_context("zig", list(flags), {})
+        self.addCleanup(switchrecomp._contexts.clear)
+        self.assertNotEqual(key("znver4"), key("raptorlake"))
+        self.assertEqual(key("znver4", ()), key("raptorlake", ()))
+        with mock.patch.dict(os.environ, SWR_CFLAGS="-march=native"):   # an update of a --native module gives the flag again
+            self.assertEqual(switchrecomp.extra_cflags("zig", True), ["-march=native"])
+        self.assertTrue(switchrecomp.cacheable_flags(["-march=native"]))
+        self.assertFalse(switchrecomp.cacheable_flags(["-march=native", "@flags"]))
 
     def test_a_clang_module_is_recognized(self):
         clang = {"inputs": {"compiler": {"driver": "zig-cc", "version": "clang version 20"}}}

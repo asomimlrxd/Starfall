@@ -208,20 +208,12 @@ class LauncherWindowTest(LauncherWindow):
         app.skip_shaders()
         self.assertIsNone(app.card())
 
-    def test_the_title_screen_offers_to_optimize_what_can_still_run_faster(self):
+    def test_the_title_screen_never_pushes_a_recompilation(self):
         app = self.window()
         app.skip_shaders()
-        status = {"available": True, "offer": True, "new": 300, "discovered_missing": 0, "compiled": 100, "level": None}
+        status = {"available": True, "new": 3, "discovered_missing": 1, "compiled": 100, "level": None}
         with patch.object(ui.core, "optimization_status", side_effect=lambda game: dict(status)):
-            self.assertEqual(app.card().title, "The game code can run faster")
-            app.skip_optimize()
-            self.assertIsNone(app.card())           # declined: not asked again for the same list
-            status["new"] = 400                     # the kit or a session brought more
-            self.assertEqual(app.card().title, "The game code can run faster")
-            with patch.object(app, "optimize_game") as run:
-                app.optimize_now()
-                run.assert_called_once_with(ask=False)   # no question: the installed module's own level and compiler
-        self.assertIsNone(app.card())
+            self.assertIsNone(app.card())   # optimizing stays a manual action in Tools (#79)
 
     def test_a_few_new_entries_do_not_bring_the_optimize_card_back(self):
         app = self.window()

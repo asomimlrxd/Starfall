@@ -3,14 +3,14 @@
 **Starfall is a native PC port of *Orbitals* for Windows, made by static recompilation.**
 Co-op space adventure, split screen, controllers, the game's own rendering — running natively on Vulkan, built on your PC from your own copy.
 
-**v0.2.1** · [Getting started](#getting-started) · [Releases](https://github.com/asomimlrxd/Starfall/releases) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
+**v0.2.2** · [Getting started](#getting-started) · [Releases](https://github.com/asomimlrxd/Starfall/releases) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
 
 [![Windows setup](https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge)](#windows)
 
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/starfall)
 [![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/asomimlrxd)
 
-Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modified version (December 2026) of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0.2.0 under the same licence (AGPL v3 with `NOTICE.txt`). Starfall numbers its own releases from v0.1.0.
+Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modified version (December 2026) of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0.2.1 under the same licence (AGPL v3 with `NOTICE.txt`). Starfall numbers its own releases from v0.1.0.
 
 > [!IMPORTANT]
 > **Starfall requires game update 1.0.5.** The base game 1.0.0 alone is not supported.
@@ -25,7 +25,7 @@ Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modifie
 
 ## What Starfall adds
 
-Starfall is built on [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0.2.0 and adds:
+Starfall is built on [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0.2.1 and adds:
 
 - **A launcher of its own.** Starfall's look in the game's colours, a title screen with a seat for each player (plug in a second
   controller and player 2 takes it), and a new screen for long tasks: a satellite follows the real progress along its orbit while a
@@ -147,6 +147,10 @@ game's own recompiled code.
 The launcher's **SETTINGS** set the graphics (preset, frame rate, 3D resolution, display, output size, upscaling, VSync), the controls
 and the launcher. On Windows, the game's own **Settings** screen (main and pause menus) also opens **PC settings** in the game window:
 window mode, 3D resolution, volume, keyboard player, mouse camera and vibration apply during play.
+
+To quit, open **F10** (or **L + R + Plus** on a controller). On Windows click **Quit game** at the top or choose
+**Game → Quit game**. On Linux select **Quit game** at the bottom of the list. Choose **Quit to desktop** to confirm.
+**Cancel** is selected first. Unsaved progress will be lost if you quit.
 
 | Setting | Where | Values |
 |---|---|---|
