@@ -99,7 +99,7 @@ def plan(game, source=None):
         cross = not core.WINDOWS and module_clang(saved) and "cross_recipe" in saved["inputs"]["options"]
         if cc and Path(cc).is_file() and not cross:
             compiler = sw.compiler_identity(str(cc))
-            environment = sw.module_compiler_environment(str(cc), sw.DEFAULT_OPT, core.WINDOWS, flags, compiler)
+            environment = sw.module_compiler_environment(str(cc), sw.setup_opt(str(cc), core.WINDOWS), core.WINDOWS, flags, compiler)
         else:
             compiler = installed_compiler
             environment = saved["inputs"].get("compiler_environment")

@@ -174,6 +174,15 @@ class CodeUpdateTest(unittest.TestCase):
         self.stamp(options=native["options"], compiler_environment=native["compiler_environment"])
         self.assertEqual(update.plan(self.game), update.FAST)
 
+    @unittest.skipUnless(core.WINDOWS, "the Windows setup builds with Clang -O1")
+    def test_a_clang_module_is_compared_at_the_level_the_setup_builds_with(self):
+        setup = (Path(sw.__file__).parent / "tools/release/setup-windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("$opt = '%s'   # Starfall: Clang" % sw.setup_opt("zig.exe", True), setup)
+        clang = sw.orbitals_inputs(self.game.exefs, self.game.romfs, [], True, {"driver": "zig-cc"}, ["-march=native"], cc="zig.exe")
+        self.assertEqual(clang["options"], sw.module_options("zig.exe", "1", True, ["-march=native"]))
+        self.stamp(options=clang["options"], compiler=clang["compiler"], compiler_environment=None)
+        self.assertEqual(update.plan(self.game), update.FAST)
+
     def test_changed_module_is_refused_before_any_file_is_replaced(self):
         self.stamp()
         old = self.game.exe.read_bytes()

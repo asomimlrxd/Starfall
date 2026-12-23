@@ -25,6 +25,13 @@ class ClangTest(unittest.TestCase):
         self.assertNotIn("-march=x86-64-v3", command)
         self.assertEqual(switchrecomp.cc_cmd(["gcc", "-march=x86-64-v3"]), ["gcc", "-march=x86-64-v3"])
 
+    def test_the_processor_query_makes_no_object(self):
+        """zig cc -### -c exits 1: it looks for the object that -### never makes, and every --native build with Clang stopped there."""
+        with mock.patch.object(switchrecomp, "compiler_output", return_value=b'"-cc1" "-E" "-target-cpu" "znver4"') as query:
+            self.assertEqual(len(switchrecomp.native_target("zig", ["-march=native"])), 1)
+        self.assertIn("-###", query.call_args.args)
+        self.assertNotIn("-c", query.call_args.args)
+
     def test_a_clang_module_is_recognized(self):
         clang = {"inputs": {"compiler": {"driver": "zig-cc", "version": "clang version 20"}}}
         gcc = {"inputs": {"compiler": {"version": "gcc 16"}}}

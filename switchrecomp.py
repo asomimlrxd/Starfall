@@ -409,20 +409,25 @@ def module_identity_file(build, inputs):
     return path
 
 
+def setup_opt(cc, target_win):
+    # The level the setup builds with: setup-windows.ps1 gives Clang -O1
+    return '1' if target_win and is_zig(cc) else DEFAULT_OPT
+
+
 def orbitals_inputs(exefs, romfs, hints, target_win, compiler, extra_flags=(), *, compiler_environment=None, cc=None):
     # cc: the compiler the options are for. The flags module_cflags records depend on it (zig's Clang gets LLVM caps, GCC loses five
     # passes), so what is compared with a module's saved inputs has to name the compiler that built it
     cc = cc or ('x86_64-w64-mingw32-gcc' if target_win else 'gcc')
     return {'contract': module_build.runtime_contract(), 'game': module_build.game_inputs(exefs, romfs),
             'title': 'Orbitals', 'chunk': DEFAULT_CHUNK, 'interp_only': False, 'hints': hints,
-            'options': module_options(cc, DEFAULT_OPT, target_win, extra_flags), 'compiler': compiler,
+            'options': module_options(cc, setup_opt(cc, target_win), target_win, extra_flags), 'compiler': compiler,
             'compiler_environment': compiler_environment} | generation_environment()
 
 
 def native_target(cc, flags):
     # The compiler proper gets -march=native expanded (GCC: -march=znver4 -mavx2 ...; clang: -target-cpu / -target-feature);
-    # only those options are kept, the rest of the -### lines names temporary files.
-    out = compiler_output(cc, *flags, '-###', '-c', '-x', 'c', os.devnull).decode(errors='replace')
+    # only those options are kept, the rest of the -### lines names temporary files. -E, not -c: zig looks for the object that -### never makes and exits 1.
+    out = compiler_output(cc, *flags, '-###', '-E', '-x', 'c', os.devnull).decode(errors='replace')
     return re.findall(r'(?<![^\s"])(-m(?!arch=native)[\w=.+-]+|-target-(?:cpu|feature)"? "?[\w.+-]+)', out)
 
 

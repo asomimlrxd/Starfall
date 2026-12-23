@@ -7,6 +7,9 @@ version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own
 
 Built on Liftoff v0.2.0, like v0.2.0. The game code does not need to be recompiled: the launcher offers a quick update.
 
+- **Installing or recompiling the game with Clang works again on Windows.** Clang is the launcher's default. In v0.2.0 the
+  compilation always stopped after the C files were generated, with a Python error about `zig.exe` (#2).
+- A game compiled with Clang gets quick updates too. The launcher always asked to recompile it, even right after setup.
 - Frame generation works when FSR temporal is chosen in the Esc menu of a game that was started without it. The 3D size stays
   at 100 % there, and no pictures were generated.
 - Setup no longer stops with "Access denied" when Windows or an antivirus still holds the new Python folder: it tries again for
