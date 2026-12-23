@@ -73,6 +73,7 @@ typedef struct {
 } up_camera;
 static up_camera g_up_cam[2];
 static uint64_t g_up_frame;
+static uint64_t g_up_step_frame;   // the last picture the game enlarged a view in (UPSCALE_STEP1); 0: none yet
 
 // The sub-pixel jitter (FSR and DLSS reconstruct detail from it): Halton (2, 3), 32 phases, in render pixels, y down. The scene's draws of
 // each view are moved by it through their viewport (upscale_jitter_viewport), so the game's matrices stay as they are.
@@ -176,7 +177,6 @@ static int up_reprojection(const up_camera *c, float *out) {
 typedef struct {
     uint32_t w, h, ow, oh;   // render and output sizes the images and the context were made for
     VkImage img[4]; vk_alloc mem[4]; VkImageView view[4];   // colour, depth, motion (inputs); output
-    VkImageView src_depth; VkImage src_depth_img;            // the depth aspect of the game's depth buffer
     ffxContext ctx; int made;
     uint64_t last_ns;
 } up_fsr_view;
@@ -333,13 +333,10 @@ static up_fsr_view *fsr_view(int v, uint32_t w, uint32_t h, uint32_t ow, uint32_
     return u;
 }
 
-static VkImageView fsr_depth_view(up_fsr_view *u, vkt_image *d) {
-    if (u->src_depth && u->src_depth_img == d->img) return u->src_depth;
-    VkImageViewCreateInfo vci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, d->img, VK_IMAGE_VIEW_TYPE_2D, d->fi->vk, {0}, {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1}};
-    VkImageView view;
-    if (vkCreateImageView(g_vk.dev, &vci, NULL, &view) != VK_SUCCESS) return VK_NULL_HANDLE;
-    u->src_depth = view; u->src_depth_img = d->img;   // (the previous one is left: a depth buffer is replaced rarely)
-    return view;
+// The depth aspect of the game's depth buffer. The view belongs to the image and goes with it: one kept here by the VkImage handle outlived its image, and the
+// driver may give a freed image's handle to a new one
+static VkImageView fsr_depth_view(vkt_image *d) {
+    return vkt_view_raw_(d, d->fi->vk, VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1, VK_IMAGE_ASPECT_DEPTH_BIT, NULL);
 }
 
 // A view whose size changes from one picture to the next (the split screen's divider sliding open: 128, 133, 140, 149 ... pixels wide)
@@ -413,7 +410,7 @@ static int fsr_view_upscale(int v, vkt_image *source, int32_t sx0, int32_t sy0, 
     if (!up_settled(v, sw, sh, w, h, dlss ? "upscale dlss" : "upscale fsr", "not upscaled, the game's own enlargement is used")) return 0;
     up_fsr_view *u = fsr_view(v, source->w, source->h, target->w, target->h, !dlss);
     if (!u) return 0;
-    VkImageView dview = fsr_depth_view(u, c->depth);
+    VkImageView dview = fsr_depth_view(c->depth);
     if (!dview) return 0;
     float k[16]; int history = up_reprojection(c, k);
     if (!up_same_place(v, sw, sh, w, h, x0)) history = 0;
@@ -435,6 +432,8 @@ static int fsr_view_upscale(int v, vkt_image *source, int32_t sx0, int32_t sy0, 
     up_prep(cb, u, d, dview, same_depth ? sx0 : c->vx, same_depth ? sy0 : c->vy, sw, sh, k, g_up_jitter);
     // frame generation: this view's depth and motion into the texture of the picture in the making (vk_fsrfg.c)
     if (vkfg_active()) vkfg_frame_part(cb, v, u->img[UP_DEPTH], u->img[UP_MOTION], sw, sh, g_up_jitter, 2.0f * atanf(1.0f / c->y_scale), !history);
+    // the libraries' own work is named in a device loss report, and so is what follows it: else it is blamed on the game's last dispatch
+    vk_checkpoint(cb, 'u', dlss ? "DLSS upscaling" : "FSR upscaling", sw, sh, 0, 0);
     // FSR and DLSS record with the driver's own entry points: what the deferral ring holds goes into cb first
     vkd_drain();
     uint64_t now = now_ns();
@@ -484,6 +483,7 @@ static int fsr_view_upscale(int v, vkt_image *source, int32_t sx0, int32_t sy0, 
     ffxReturnCode_t r = g_fsr.dispatch(&u->ctx, &dd.header);
     if (r != FFX_API_RETURN_OK) { VKRED("upscale fsr: dispatch failed (%d): the game's own enlargement from now on", (int)r); g_fsr.state = -1; return 0; }
     }
+    vk_checkpoint(cb, 'u', "the work after the upscaler", w, h, 0, 0);
     // the result into the view's viewport
     vk_image_barrier(cb, u->img[UP_OUT], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -519,7 +519,7 @@ static int upscale_draw(const vks_shader *ps, VkViewport vp) {
             return 0;
         }
         if (!said1++) VKLOG("upscale: the game's enlargement step 1 seen, source %ux%u", source->w, source->h);
-        g_upscale_source = source;
+        g_upscale_source = source; g_up_step_frame = g_up_frame;
         return 1;
     }
     if (key != UPSCALE_STEP2 || !g_upscale_source || !P.ci[0] || P.ci[0] == g_upscale_source) {
@@ -676,7 +676,7 @@ static void fg_grained(void) {
     { static int said; if (!said++) VKLOG("frame generation: the picture without its HUD has the film grain too"); }
 }
 
-// ---------- Frame generation at the game's own resolution (frame generation on, no temporal upscaler) ----------
+// ---------- Frame generation at the game's own resolution (frame generation on, no temporal upscaler at work) ----------
 // Without an upscaler the launcher leaves r.SecondaryScreenPercentage.GameViewport at 100 and UPSCALE_STEP1/2 do not run in play: each view's last
 // post pass (FGR_LEFT, FGR_RIGHT) draws it straight into the window's target, then the HUD is drawn over it, blended (a co-op frame of Orbitals 1.0.5:
 // tone mapper, two post passes per view, the HUD; seen with a draw trace). Frame generation's inputs are taken around those passes instead:
@@ -689,11 +689,12 @@ static void fg_grained(void) {
 #define FGR_LEFT 0x3628d24e75d3a448ull
 #define FGR_RIGHT 0xffdd38b65b08b33full
 static up_fsr_view g_fgr[2];   // per view: its depth and motion (img[UP_DEPTH], img[UP_MOTION]), made for the whole depth buffer's size
-static struct { uint32_t w, h; float fov; int reset; uint64_t frame; } g_fgr_view[2];
+static struct { uint32_t w, h; float fov, jitter[2]; int reset; uint64_t frame; } g_fgr_view[2];
 static int g_fgr_views;           // views whose inputs were made since the last hudless point (bit per view)
 static vkt_image *g_fgr_target;   // the window's target a view's last pass drew into, until the HUD's first draw
 
-static int fgr_on(void) { return upscale_mode() < UPSCALE_FSR && vkfg_active(); }
+// A temporal upscaler chosen in the menu of a game started without one: the 3D size stays at 100 %, the game enlarges nothing and the upscaler never runs
+static int fgr_on(void) { return vkfg_active() && (upscale_mode() < UPSCALE_FSR || !g_up_step_frame || g_up_step_frame + 10 < g_up_frame); }
 
 // job_draw: the draws fgr_draw acts on stay on the replay thread (the pass is open)
 static int fgr_serial(const vks_shader *ps) {
@@ -708,7 +709,6 @@ static int fgr_images(up_fsr_view *u, uint32_t w, uint32_t h) {   // 2: made now
     if (u->made) {
         vkfg_wait_gpu();
         for (int i = 0; i < 4; i++) { if (u->view[i]) vkDestroyImageView(g_vk.dev, u->view[i], NULL); if (u->img[i]) vkDestroyImage(g_vk.dev, u->img[i], NULL); vk_free_mem(&u->mem[i]); }
-        if (u->src_depth) vkDestroyImageView(g_vk.dev, u->src_depth, NULL);
         memset(u, 0, sizeof *u);
     }
     const VkImageUsageFlags use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;   // (vkfg_frame_part copies from them)
@@ -749,12 +749,12 @@ static int fgr_view(const vks_shader *ps, VkViewport vp) {
     if (g_fgr_view[v].frame == g_up_frame && (g_fgr_views & (1 << v))) return 0;   // this view's tone mapper again in the same picture
     if (!up_settled(v, sw, sh, sw, sh, "frame generation", "no input at the game's resolution")) return 0;
     int made = fgr_images(&g_fgr[v], d->w, d->h);
-    VkImageView dview = made ? fsr_depth_view(&g_fgr[v], d) : VK_NULL_HANDLE;
+    VkImageView dview = made ? fsr_depth_view(d) : VK_NULL_HANDLE;
     if (!dview) { static int said; if (!said++) VKRED("frame generation: the depth and motion images at the game's resolution could not be made"); return 0; }
     float k[16]; int history = up_reprojection(c, k);
     if (!up_same_place(v, sw, sh, sw, sh, c->vx)) history = 0;
     if (!history) { static const float id[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}; memcpy(k, id, sizeof k); }
-    static const float no_jitter[2];
+    static const float none[2]; const float *jitter = upscale_mode() < UPSCALE_FSR ? none : g_up_jitter;   // (upscale_jitter_viewport moved the draws)
     PASS_END();
     VkCommandBuffer cb = vks_cb();
     barrier_all(cb);
@@ -762,8 +762,9 @@ static int fgr_view(const vks_shader *ps, VkViewport vp) {
         for (int i = UP_DEPTH; i <= UP_MOTION; i++)
             vk_image_barrier(cb, g_fgr[v].img[i], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
                              VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-    up_prep(cb, &g_fgr[v], d, dview, c->vx, c->vy, sw, sh, k, no_jitter);
+    up_prep(cb, &g_fgr[v], d, dview, c->vx, c->vy, sw, sh, k, jitter);
     g_fgr_view[v].w = sw; g_fgr_view[v].h = sh; g_fgr_view[v].fov = 2.0f * atanf(1.0f / c->y_scale); g_fgr_view[v].reset = !history; g_fgr_view[v].frame = g_up_frame;
+    memcpy(g_fgr_view[v].jitter, jitter, sizeof g_fgr_view[v].jitter);
     g_fgr_views |= 1 << v;
     { static int said[2]; if (!said[v]++) VKLOG("frame generation: view %d at the game's resolution, %ux%u at %d,%d of the depth buffer %ux%u", v, sw, sh, c->vx, c->vy, d->w, d->h); }
     g_last_pipe = VK_NULL_HANDLE; ds_forget();   // upscale_prep's pipeline was bound
@@ -779,7 +780,7 @@ static void fgr_hudless(void) {
     barrier_all(cb);
     for (int v = 0; v < 2; v++)   // (left first: the picture's textures hold the views side by side in the order they come)
         if ((g_fgr_views & (1 << v)) && g_fgr_view[v].frame + 1 >= g_up_frame)   // (the game's present can fall between the tone mappers and the HUD)
-            vkfg_frame_part(cb, v, g_fgr[v].img[UP_DEPTH], g_fgr[v].img[UP_MOTION], g_fgr_view[v].w, g_fgr_view[v].h, (const float[2]){0, 0}, g_fgr_view[v].fov, g_fgr_view[v].reset);
+            vkfg_frame_part(cb, v, g_fgr[v].img[UP_DEPTH], g_fgr[v].img[UP_MOTION], g_fgr_view[v].w, g_fgr_view[v].h, g_fgr_view[v].jitter, g_fgr_view[v].fov, g_fgr_view[v].reset);
     g_fgr_views = 0;
     fg_hudless(cb, t);
 }

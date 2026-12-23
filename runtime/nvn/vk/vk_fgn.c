@@ -9,6 +9,7 @@
 // The depth and motion the replay builds for the upscaler (the same slots as AMD's frame generation, vk_fsrfg.c) are needed: NXRT_VK_UPSCALE=fsr or dlss.
 #include "vk_internal.h"
 #include "vk_fgn.h"
+#include "vk_fsrfg.h"
 #include "interp_vert.h"
 #include "interp_frag.h"
 #include "liftoff_dlss.h"
@@ -210,7 +211,7 @@ static void copies_free(void) {
         if (N.img[i]) vkDestroyImage(g_vk.dev, N.img[i], NULL);
         vk_free_mem(&N.mem[i]); N.view[i] = VK_NULL_HANDLE; N.img[i] = VK_NULL_HANDLE;
     }
-    if (L.ctx) { vkDeviceWaitIdle(g_vk.dev); L.destroy(L.ctx); L.ctx = NULL; }
+    if (L.ctx) { vkfg_wait_gpu(); L.destroy(L.ctx); L.ctx = NULL; }
     if (N.out_view) vkDestroyImageView(g_vk.dev, N.out_view, NULL);
     if (N.out) vkDestroyImage(g_vk.dev, N.out, NULL);
     vk_free_mem(&N.out_mem); N.out_view = VK_NULL_HANDLE; N.out = VK_NULL_HANDLE;
@@ -219,7 +220,7 @@ static void copies_free(void) {
 
 static int copies_make(VkFormat fmt, VkExtent2D ext) {
     if (N.cw == ext.width && N.ch == ext.height && N.cfmt == fmt && N.img[0]) return 1;
-    vkDeviceWaitIdle(g_vk.dev);
+    vkfg_wait_gpu();
     copies_free();
     for (int i = 0; i < 2; i++) {
         VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, fmt, {ext.width, ext.height, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL,
@@ -262,7 +263,7 @@ static int copies_make(VkFormat fmt, VkExtent2D ext) {
 
 static int pipeline_make(VkFormat fmt) {
     if (N.pipe && N.pipe_fmt == fmt) return 1;
-    if (N.pipe) { vkDeviceWaitIdle(g_vk.dev); vkDestroyPipeline(g_vk.dev, N.pipe, NULL); N.pipe = VK_NULL_HANDLE; }
+    if (N.pipe) { vkfg_wait_gpu(); vkDestroyPipeline(g_vk.dev, N.pipe, NULL); N.pipe = VK_NULL_HANDLE; }
     if (!N.pl) {
         VkDescriptorSetLayoutBinding b[5];
         for (int i = 0; i < 5; i++) b[i] = (VkDescriptorSetLayoutBinding){(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
@@ -313,7 +314,7 @@ void vkn_note_swapchain(uint32_t w, uint32_t h, VkFormat fmt, uint32_t images) {
     if (!vkn_wanted()) return;
     AcquireSRWLockExclusive(&N.lk);
     if (N.dw != w || N.dh != h) {
-        if (N.dw) vkDeviceWaitIdle(g_vk.dev);
+        if (N.dw) vkfg_wait_gpu();
         for (int i = 0; i < SLOTS; i++) slot_free(&N.slot[i]);
         N.cur = N.next = 0; N.cur_open = 0;
         copies_free();

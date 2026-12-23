@@ -691,7 +691,7 @@ static int mk_ready(void) {
 }
 uint64_t vk_checkpoint(VkCommandBuffer cb, char kind, const char *key, uint32_t x, uint32_t y, uint32_t z, int indirect) {
     int nv = vkCmdSetCheckpointNV && g_vk.has.checkpoints >= (kind == 'd' ? 2 : 1);
-    int amd = !nv && g_vk.has.amd_marker >= (kind == 'd' ? 2 : 1) && !vkd_on() && mk_ready();   // (deferred recording has no marker record)
+    int amd = !nv && kind != 'u' && g_vk.has.amd_marker >= (kind == 'd' ? 2 : 1) && !vkd_on() && mk_ready();   // (deferred recording has no marker record; 'u' also comes from the present's thread)
     if (!nv && !amd) return 0;
     if (kind == 'p' && nv) return 0;   // passes: AMD only (NVIDIA's checkpoints already name the draw or dispatch)
     uint64_t s = atomic_fetch_add(&g_ck_seq, 1) + 1;
@@ -709,6 +709,7 @@ static const char *ck_text(uint64_t s, char *out, size_t n) {
     if (g_ck[s % CK_N].kind == 'd') { const uint32_t *a = g_ck[s % CK_N].indirect ? ck_args_of(s) : NULL;
         if (a) snprintf(out, n, "#%llu an indirect draw with shader %s, the GPU's arguments %u %u %u %u %u", (unsigned long long)s, g_ck[s % CK_N].key, a[0], a[1], a[2], a[3], a[4]);
         else snprintf(out, n, "#%llu a draw with shader %s, %u instances", (unsigned long long)s, g_ck[s % CK_N].key, g_ck[s % CK_N].x); }
+    else if (g_ck[s % CK_N].kind == 'u') snprintf(out, n, "#%llu %s, %ux%u", (unsigned long long)s, g_ck[s % CK_N].key, g_ck[s % CK_N].x, g_ck[s % CK_N].y);
     else if (g_ck[s % CK_N].kind == 'p') snprintf(out, n, "#%llu a render pass %ux%u (%s)", (unsigned long long)s, g_ck[s % CK_N].x, g_ck[s % CK_N].y, g_ck[s % CK_N].key);
     else snprintf(out, n, "#%llu a dispatch of shader %s, %ux%ux%u groups%s", (unsigned long long)s, g_ck[s % CK_N].key, g_ck[s % CK_N].x, g_ck[s % CK_N].y,
                   g_ck[s % CK_N].z, g_ck[s % CK_N].indirect ? " (indirect: what guest memory held when it was recorded; the GPU reads its own copy)" : "");

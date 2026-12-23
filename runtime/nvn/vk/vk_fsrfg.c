@@ -399,7 +399,9 @@ static void present_prepare_dlssg(VkCommandBuffer cb, int slot) {
         f.render_width = s->w; f.render_height = s->h; f.jitter_x = -s->jitter[0]; f.jitter_y = -s->jitter[1];
         f.near_plane = 10.0f; f.far_plane = 1e8f; f.vertical_fov = s->fov; f.reset = s->reset != 0;
     }
+    vk_checkpoint(cb, 'u', "DLSS-G's inputs", s ? s->w : 0, s ? s->h : 0, 0, 0);
     int r = vk_dlss_fg_prepare(&f);
+    vk_checkpoint(cb, 'u', "the present after DLSS-G's inputs", F.dw, F.dh, 0, 0);
     if (r) { static int said; if (said++ < 4) VKRED("frame generation (DLSS-G): prepare failed (%d)", r); }
     if (use && !r) F.generated_on++;
     if (!(F.presents % 300)) VKLOG("frame generation (DLSS-G): game pictures %llu, interpolating from %llu", (unsigned long long)F.presents, (unsigned long long)F.generated_on);
@@ -430,7 +432,9 @@ static void present_prepare_locked(VkCommandBuffer cb, int slot, int32_t rx, int
         p.depth = fg_res(s->depth, VK_FORMAT_R32_SFLOAT, F.max_w, F.max_h, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
         p.motionVectors = fg_res(s->motion, VK_FORMAT_R16G16_SFLOAT, F.max_w, F.max_h, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
         p.reset = s->reset != 0;
+        vk_checkpoint(cb, 'u', "AMD's frame generation inputs", s->w, s->h, 0, 0);
         ffxReturnCode_t r = F.dispatch(&F.fgctx, &p.header);
+        vk_checkpoint(cb, 'u', "the present after AMD's inputs", F.dw, F.dh, 0, 0);
         if (r != FFX_API_RETURN_OK) { static int said; if (said++ < 4) VKRED("frame generation: prepare failed (%d)", (int)r); use = 0; }
     }
     // the picture without the HUD, when the replay copied one: AMD's swapchain takes the HUD from the difference and draws it after the interpolation

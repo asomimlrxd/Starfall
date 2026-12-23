@@ -41,7 +41,7 @@ static const char* const settings_details[]={
   "60 FPS is experimental. Restart required.",
   "Set the resolution of the 3D scene.",
   "Change the filter used when the output window is larger than the game image.",
-  "Replace the game's own enlargement with FSR. DLSS must be chosen in the launcher (it needs its files at start).",
+  "FSR or off. To use FSR or DLSS, first choose it in the launcher.",
   "Widen or narrow the camera, in percent of the game's own.",
   "Experimental: a generated picture between two of the game's.",
   "Show the frames the game presents each second.",

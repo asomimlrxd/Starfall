@@ -48,7 +48,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'The extracted Python 3.14.9 runtime could not start.' }
 
     if ([IO.Directory]::Exists($Destination)) { [IO.Directory]::Delete($Destination, $false) }
-    [IO.Directory]::Move($runtime, $Destination)
+    # an antivirus can hold the files python.exe has just run from for a few seconds: the move is then refused
+    for ($try = 1; ; $try++) {
+        try { [IO.Directory]::Move($runtime, $Destination); break }
+        catch {
+            if ($try -ge 20) { throw "Windows kept the new Python folder busy, often an antivirus scan. Wait a minute and retry. $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 500
+        }
+    }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

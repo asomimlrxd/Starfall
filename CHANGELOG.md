@@ -3,6 +3,20 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.2.1
+
+Built on Liftoff v0.2.0, like v0.2.0. The game code does not need to be recompiled: the launcher offers a quick update.
+
+- Frame generation works when FSR temporal is chosen in the Esc menu of a game that was started without it. The 3D size stays
+  at 100 % there, and no pictures were generated.
+- Setup no longer stops with "Access denied" when Windows or an antivirus still holds the new Python folder: it tries again for
+  10 seconds, then says what to do (Liftoff #81).
+- If the graphics device is lost, the report in `Orbitals.log` says whether it stopped in DLSS, FSR or frame generation. Before,
+  it named the game's last draw or dispatch even when the fault came later.
+- FSR, DLSS and frame generation kept a view of the game's depth buffer after that buffer was freed.
+- Liftoff's own interpolation waits for the graphics card without colliding with work sent from another thread.
+- 53 more graphics pipelines are made while the game boots, 2046 in all. They come from two co-op sessions.
+
 ## Starfall v0.2.0
 
 Built on Liftoff v0.2.0. **The game code is recompiled once**: the launcher says so on the title screen. Saves, profiles,
