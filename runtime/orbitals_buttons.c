@@ -172,6 +172,7 @@ static void ei_install(const SwrModInfo* mod){
   accept_resolve();
   if(!g_layout) return;
   g_icon_want= g_layout_auto? (g_pad_present[0]? g_pad_kind[0] : g_pad_kind[1]) : g_layout==1? 2 : 1; g_icon_base=mod->base;
+  g_icon_want_p2= g_layout_auto && g_pad_present[0] && g_pad_present[1]? g_pad_kind[1] : -1;
   icon_install(mod);
   icon_prompt_install(mod);
   if(!g_accept_bottom) return;
@@ -253,8 +254,11 @@ void orbitals_buttons_pad(int slot, const char* name, unsigned vendor){
   g_pad_present[slot]= name!=NULL;
   g_pad_kind[slot]= name? pad_kind(name,vendor) : 0;
   int want= g_pad_present[0]? g_pad_kind[0] : g_pad_kind[1];   /* player 1's pad decides (a Switch pad: the game's own prompts) */
+  int p2= g_pad_present[0] && g_pad_present[1]? g_pad_kind[1] : -1;   /* and player 2's own pad the prompts of player 2 */
   if(want!=g_icon_want) LOG("Orbitals: button layout auto: %s prompts (P%d %s)\n",want==1?"PlayStation":want==2?"Xbox":"Nintendo",slot+1,name?name:"disconnected");
+  if(p2!=g_icon_want_p2 && p2>=0 && p2!=want) LOG("Orbitals: button layout auto: %s prompts for player 2\n",p2==1?"PlayStation":p2==2?"Xbox":"Nintendo");
   __atomic_store_n(&g_icon_want,want,__ATOMIC_RELAXED);
+  __atomic_store_n(&g_icon_want_p2,p2,__ATOMIC_RELAXED);
 }
 
 void orbitals_buttons_install(const SwrModInfo* mod){

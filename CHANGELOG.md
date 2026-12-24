@@ -3,6 +3,19 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.2.3
+
+Built on Liftoff v0.2.1, like v0.2.2. From v0.2.2 the game code does not need to be recompiled: the launcher offers a quick update.
+From v0.2.0 or v0.2.1 only the files that changed are compiled, as with v0.2.2; older installations compile everything again.
+
+- **Each player sees the buttons of their own controller.** With two different controllers and the automatic button layout, a prompt
+  that belongs to player 2, such as the pause menu player 2 opens, shows player 2's buttons. It showed player 1's. Menus shared by
+  both players still follow player 1. Tested with simulated controllers.
+- **Setup checks the memory addresses first.** On a few PCs Windows does not give the game the addresses it needs, and the player only
+  found out after the whole build (Liftoff #85). Setup now stops at the start and says what is in the way. This does not make the game
+  run on those PCs.
+- If the picture stops because the graphics driver is still compiling a shader, `Orbitals.log` names the shader and says for how long.
+
 ## Starfall v0.2.2
 
 Built on Liftoff v0.2.1. **The game code has to be updated once.** From Starfall v0.2.0 or v0.2.1 the launcher compiles only the

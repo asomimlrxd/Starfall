@@ -150,14 +150,32 @@ LONG plat_lazy_try(EXCEPTION_POINTERS* e){ return veh_lazy(e); }   /* the NVN la
 /* renderer=vulkan (the NVN layer): the game's addresses become the host's, since the layer reads the game's pointers
    directly. An exe with high-entropy ASLR has nothing below 128 GB but two fixed Windows pages at 7ffe0000 and, now and
    then, its main stack; when that's in the way this copy starts a new one and passes on its exit code. SWR_IDMEM=0/1 */
+static void identity_blockers(char* out, size_t n){   /* what Windows has in the game's range, for the report */
+  size_t k=0; int shown=0; out[0]=0; MEMORY_BASIC_INFORMATION m;
+  for(u64 a=AS_BASE; a<AS_SIZE && VirtualQuery((void*)a,&m,sizeof m); a=(u64)m.BaseAddress+m.RegionSize){
+    if(m.State==MEM_FREE || (a>=0x7FFE0000ull && a<0x7FFF0000ull)) continue;
+    if(shown++==8){ snprintf(out+k,n-k,"\n  ..."); break; }
+    char file[MAX_PATH]=""; if(m.Type==MEM_IMAGE) GetModuleFileNameA((HMODULE)m.AllocationBase,file,sizeof file);
+    int w=snprintf(out+k,n-k,"\n  %llx-%llx %s%s%s",(unsigned long long)a,(unsigned long long)m.BaseAddress+m.RegionSize,
+                   m.Type==MEM_IMAGE?"program":m.Type==MEM_MAPPED?"mapped":"private",file[0]?" ":"",file);
+    if(w<0 || (size_t)w>=n-k) break;
+    k+=(size_t)w; }
+  if(!shown) snprintf(out,n," nothing that Windows lists"); }
+int g_address_check;   /* --check-addresses: the result goes to the launcher, without a message box */
 int plat_identity_early(void){
   extern int g_identity_mem; const char* gb=getenv("SWR_GPU"); const char* id=getenv("SWR_IDMEM");
   if(id? !atoi(id) : !(gb && !strcmp(gb,"nvn"))) return 0;
   void* a=VirtualAlloc((void*)AS_BASE,0x7FFE0000ull-AS_BASE,MEM_RESERVE,PAGE_NOACCESS);
   void* b=a? VirtualAlloc((void*)0x7FFF0000ull,AS_SIZE-0x7FFF0000ull,MEM_RESERVE,PAGE_NOACCESS) : NULL;
+  DWORD err=GetLastError();
   if(a==(void*)AS_BASE && b==(void*)0x7FFF0000ull){ g_identity_mem=1; return 1; }
   char tries[16]; DWORD n=GetEnvironmentVariableA("SWR_IDMEM_TRY",tries,sizeof tries); int t= n? atoi(tries) : 0;
-  if(t>=16) fatal("Could not reserve the game's addresses (below %llu GB) after %d tries.",(unsigned long long)(AS_SIZE>>30),t);
+  if(t>=16){
+    char in[3200]; const char* half= a? "above" : "below"; if(a) VirtualFree(a,0,MEM_RELEASE);
+    identity_blockers(in,sizeof in);
+    if(g_address_check){ printf("blocked %s 2 GB, Windows error %lu, in the way:%s\n",half,err,in); fflush(stdout); ExitProcess(3); }
+    fatal("Could not reserve the game's addresses (below %llu GB) after %d tries.\nBlocked %s 2 GB, Windows error %lu, in the way:%s",
+          (unsigned long long)(AS_SIZE>>30),t,half,err,in); }
   snprintf(tries,sizeof tries,"%d",t+1); SetEnvironmentVariableA("SWR_IDMEM_TRY",tries);
   STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si,0,sizeof si); si.cb=sizeof si;
   if(!CreateProcessA(NULL,GetCommandLineA(),NULL,NULL,TRUE,0,NULL,NULL,&si,&pi)) fatal("Could not restart the game (error %lu).",GetLastError());

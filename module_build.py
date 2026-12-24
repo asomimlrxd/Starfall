@@ -21,6 +21,15 @@ FINGERPRINT_MARKER = "Orbitals code fingerprint v1:"
 CONTRACT_FILES = ("a64.py", "codegen.py", "nxloader.py", "runtime/cpu.h",
                   "runtime/cpu_helpers.c", "runtime/cpu_fpinl.h", "runtime/module_abi.h",
                   "runtime/orbitals_buttons.c", "runtime/orbitals_buttons_internal.h", "runtime/orbitals_input.c")
+# Reviewed edits of CONTRACT_FILES that only change the runtime: the game code built before them stays valid (new: the hash it
+# keeps). Any later edit of the same file changes the contract again.
+SAME_CONTRACT = {
+    # orbitals_buttons: player 2's own icons. The same wrapped targets, no new demand on the generated code.
+    "63294cff5c911feac0fbb25a1e85f71e94efcd1cb10847871ec0f62b99de385e":
+        "d866f740e7272991b3b1cea8bab9ebfdf9114e85b5048f1c65b97f3712279fd8",
+    "60fa33d1c50f0efa3a6733386fcb07824b00ece0e870678ebdbf47f581e5aeb7":
+        "1e6d85f7106245040c44e0b536f35f8936b891c7739c8e6859cf2db496bf5c04",
+}
 RUNTIME_INTERFACE = {"runtime/main.c": 2, "runtime/orbitals_settings.c": 2}
 
 
@@ -87,7 +96,8 @@ def runtime_contract(read=source_bytes):
     # will still change the contract. The build recipe remains independent.
     if emitter == "3f82e5d8c74d830d4d5003dcf48685ac87e878b6789957002eb06934ec933ae1":
         emitter = "882222425d459abb109f6011c2676f25cf27881c84aa8e0310a70c08fae85b05"
-    return digest([source_hash(CONTRACT_FILES, read), emitter, interfaces])
+    files = {name: hashlib.sha256(read(name).replace(b"\r\n", b"\n")).hexdigest() for name in CONTRACT_FILES}
+    return digest([digest({name: SAME_CONTRACT.get(value, value) for name, value in files.items()}), emitter, interfaces])
 
 
 def marker_value(binary, marker):

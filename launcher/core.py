@@ -1844,8 +1844,33 @@ def check_windows_delete_access(path):
     kernel.CloseHandle(handle)
 
 
+ADDRESS_CHECK = "Orbitals address check v1"
+
+
+def check_game_addresses(runtime=None):
+    """Stop before the long build on a PC where Windows does not give the game the addresses it needs (Liftoff #85)."""
+    runtime = runtime or REPO / "bin" / "runtime_win64_win32.exe"
+    try:
+        # Older binaries treat unknown arguments as a request to start the game.
+        with runtime.open("rb") as binary, mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if data.find(ADDRESS_CHECK.encode("ascii")) < 0:
+                return
+        result = subprocess.run([str(runtime), "--check-addresses"], cwd=runtime.parent, capture_output=True, text=True,
+                                errors="replace", timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        LOG.warning("event=address_check_failed", exc_info=True)
+        return
+    if result.returncode == 3:
+        detail = result.stdout.replace(ADDRESS_CHECK, "").strip()
+        LOG.error("event=address_check_blocked detail=%s", detail)
+        raise LauncherError("Orbitals cannot start on this PC: Windows does not give it the memory addresses it needs, "
+                            "so setup stopped before the long build. Restart Windows and try again. If it still fails, "
+                            f"please report this text:\n\n{detail}")
+
+
 def windows_install_preflight(destination, work, existing=()):
-    """Probe a move from staging into the final parent on the actual volume."""
+    """Probe the game's addresses, then a move from staging into the final parent on the actual volume."""
+    check_game_addresses()
     try:
         for path in existing:
             check_windows_delete_access(path)

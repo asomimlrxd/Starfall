@@ -10,6 +10,15 @@
    A Switch request (3) and, for PlayStation, the native widget's Xbox fallback (2) ask for the layout's platform first; when that
    finds no entry or a NULL texture, *out and the arguments are put back and the original platform is asked. */
 static GuestFn icon_lookup_orig; static int g_icon_want;   /* 1 Playstation, 2 Xbox */
+static int g_icon_want_p2=-1;   /* button_layout=auto with two pads: player 2's own icons; -1: the same as player 1's */
+/* The icons for the player an action prompt belongs to: lp is the widget's owning ULocalPlayer, its ControllerId (+0x100, read by the game's
+   GetPlayerControllerID at main+0x31f5648) is 1 for player 2. Unknown owner: player 1's icons. (Orbitals-Together described this path.) */
+static int icon_want(u64 lp){
+  int want=__atomic_load_n(&g_icon_want,__ATOMIC_RELAXED), p2=__atomic_load_n(&g_icon_want_p2,__ATOMIC_RELAXED);
+  if(p2<0 || p2==want || !lp || (lp&7) || !guest_span_readable(lp+0x100,4,4) || gr32(lp+0x100)!=1) return want;
+  static int said; if(!__atomic_exchange_n(&said,1,__ATOMIC_RELAXED)) LOG("Orbitals: button icons: player 2's prompts show their own controller\n");
+  return p2;
+}
 static u64 g_icon_base;   /* main's base, only to print callers as main+offset */
 /* SWR_ICON_TRACE (environment, read once): opt-in, bounded evidence of which caller reaches which wrapper; installing a wrapper does
    not prove a prompt goes through it. Off by default: no logging on these paths. */
@@ -128,7 +137,7 @@ static void icon_prompt(CPU* c, u64 entry){
     if(tracing) LOG("Orbitals: icon prompt reached: caller main+%llx, action %llx, asset %llx, pad slot %llx: passed through\n",
                     (unsigned long long)(lr-g_icon_base),(unsigned long long)action,(unsigned long long)asset,(unsigned long long)pad);
     icon_prompt_orig(c,entry); return; }
-  int want=__atomic_load_n(&g_icon_want,__ATOMIC_RELAXED);   /* the last argument is not a player index (a guest pointer): one choice for all prompts */
+  int want=icon_want(c->x[6]);   /* the last argument is the widget's owning ULocalPlayer */
   if(!want){ icon_prompt_orig(c,entry); return; }
   IconPair t[ICON_PAIRS]; int np=0;
   u64 before=gr64(pad);

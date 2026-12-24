@@ -1,7 +1,9 @@
-# Known issues — v0.2.2
+# Known issues — v0.2.3
 
-## Open in v0.2.2
+## Open in v0.2.3
 
+- **"Could not reserve the game's addresses"** ([Liftoff #85](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/85)): on a few PCs Windows does not give the game the memory addresses it needs, and the game cannot start. Cause not found. Since Starfall v0.2.3 setup checks this before it compiles, and the message lists what is in the way: please report that text.
+- **Player 2's button icons** follow player 2's controller in the prompts the game asks for by action, such as the pause menu. The title menus, the character selection and some other prompts still show player 1's icons.
 - **Picture frozen while the sound goes on** ([Liftoff #83](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/83)): cause found and fixed in Starfall v0.2.2, not yet confirmed by a player. If it still happens, attach `Orbitals.log`: it lists what every thread of the game was doing.
 - **GPU crash with DLSS when the split screen ends** ([Liftoff #82](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/82)): the player who reported it says the fix that is also in Starfall v0.2.1 solved it.
 - **Frame generation is experimental.** Fast camera turns can show torn edges at the border between the two views and around the

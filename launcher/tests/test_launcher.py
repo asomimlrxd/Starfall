@@ -53,6 +53,25 @@ class SupportedGameTest(unittest.TestCase):
                 core.install_from_files(data, Path(tmp) / "games", command=["unused"])
 
 
+@unittest.skipUnless(core.WINDOWS, "the addresses are reserved up front on Windows only")
+class AddressCheckTest(unittest.TestCase):
+    def check(self, code, stdout="", binary=core.ADDRESS_CHECK.encode()):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "runtime.exe"
+            runtime.write_bytes(b"MZ" + binary)
+            done = SimpleNamespace(returncode=code, stdout=stdout)
+            with patch.object(core.subprocess, "run", return_value=done) as run:
+                core.check_game_addresses(runtime)
+            return run.call_count
+
+    def test_only_a_blocked_address_range_stops_setup(self):
+        self.assertEqual(self.check(0, core.ADDRESS_CHECK + "\n"), 1)
+        self.assertEqual(self.check(1), 1)   # the check itself failed: setup goes on as before
+        self.assertEqual(self.check(3, binary=b"older runtime"), 0)   # it would start the game
+        with self.assertRaisesRegex(core.LauncherError, "(?s)before the long build.*blocked above 2 GB, Windows error 487"):
+            self.check(3, core.ADDRESS_CHECK + "\nblocked above 2 GB, Windows error 487, in the way:\n  80000000-90000000 private\n")
+
+
 class RenameInstallationTest(unittest.TestCase):
     def locked(self, failures, winerror=5):
         calls = []

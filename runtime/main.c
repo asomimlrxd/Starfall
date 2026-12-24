@@ -611,6 +611,14 @@ int swr_main(int argc, char** argv){
     backend_list_gamepads();
     return 0;
   }
+#ifdef _WIN32
+  if(argc==2 && !strcmp(argv[1],"--check-addresses")){   /* before a long build: does this PC give the game its addresses? */
+    extern int plat_identity_early(void), g_address_check;
+    if(!getenv("SWR_IDMEM_TRY")){ puts("Orbitals address check v1"); fflush(stdout); }
+    _putenv("SWR_IDMEM=1"); g_address_check=1; plat_identity_early();
+    return 0;
+  }
+#endif
   split_path(argv[0]);
 #ifdef SWR_LAN_TEST_SIDECAR
   /* The optional test executable shares the installed game module and data. */

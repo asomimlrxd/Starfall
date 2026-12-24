@@ -400,6 +400,12 @@ int main(void){
     CHECK(!why && np==6,"well-formed map: %s, %d Switch textures",why?why:"accepted",np); }
   for(int i=0;i<40;i++) same("repeated",i&1,0,SW_A,1,PS_A);   /* more prompts than the trace keeps */
   printf("trace %d logs %d last: %s\n",g_ntrace,g_nlog,g_trace);
+  /* two pads of different kinds: x6 is the owning ULocalPlayer, its ControllerId at +0x100 */
+  g_icon_want_p2=2; asset_init(); put32(0x9200,1);
+  { u64 r=run1(0,0,SW_A,1,1,ASSET); CHECK(r==XB_A,"player 2's prompt: pad %llx",(unsigned long long)r); }
+  asset_init(); { u64 r=run1(1,0,SW_A,1,1,ASSET); CHECK(r==PS_A,"player 1's prompt: pad %llx",(unsigned long long)r); }
+  g_icon_want_p2=0; asset_init(); put32(0x9200,1);
+  { u64 r=run1(0,0,SW_A,1,1,ASSET); CHECK(r==SW_A,"player 2 on a Switch pad: pad %llx",(unsigned long long)r); }
   if(fails){ printf("%d failed\n",fails); return 1; }
   printf("ok\n"); return 0;
 }

@@ -220,6 +220,18 @@ static void note_time(uint64_t t0) {
     if (t_async) { g_as_ns += d; return; }
     g_st.create_ns += d; if (d > g_st.max_ns) g_st.max_ns = d;
 }
+// The pipelines the driver is compiling now: one that takes minutes stops the replay with nothing in the log (vkp_log_building, from vks_log_stall)
+static struct { _Atomic int used; _Atomic uint64_t t0; char what[48]; } g_bld[16];
+static int bld_begin(const char *kind, const vks_shader *a, const vks_shader *b) {
+    for (int i = 0; i < 16; i++) { int free_ = 0; if (!atomic_compare_exchange_strong(&g_bld[i].used, &free_, 1)) continue;
+        snprintf(g_bld[i].what, sizeof g_bld[i].what, "%s %.16s %.16s", kind, a ? a->key : "-", b ? b->key : "");
+        atomic_store(&g_bld[i].t0, now_ns()); return i; }
+    return -1;
+}
+static void bld_end(int i) { if (i >= 0) { atomic_store(&g_bld[i].t0, 0); atomic_store(&g_bld[i].used, 0); } }
+void vkp_log_building(void) {
+    for (int i = 0; i < 16; i++) { uint64_t t = atomic_load(&g_bld[i].t0); if (t) VKLOG("stall: the driver has been compiling a pipeline (%s) for %.1f s", g_bld[i].what, (now_ns() - t) / 1e9); }
+}
 // The first of two threads that made the same pipeline keeps it in the map; the other's is destroyed. Returns the one in the map
 static VkPipeline put_first(vk_hmap *m, const void *k, VkPipeline p) {
     AcquireSRWLockExclusive(&g_pl);
@@ -503,7 +515,9 @@ static VkPipeline make_graphics(const vkp_gkey *k, VkPipelineLayout *layout, uin
                  t_last.ok = 0; return q; }
         g_st_gpl_failed++;
     }
+    int bld = bld_begin("graphics", k->sh[0], k->sh[1]);
     vkpc_use_begin(); VkResult r = *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED; vkpc_use_end();
+    bld_end(bld);
     if (cap && r == VK_SUCCESS) pipe_stats_report(p, k);
     note_time(t0);
     if (r != VK_SUCCESS) {
@@ -573,7 +587,9 @@ VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout) {
     VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0,
                                       {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, subgroup32 ? &g_vk.sg32 : NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs->mod, "main", NULL}, *layout, VK_NULL_HANDLE, -1};
     VkPipeline p = VK_NULL_HANDLE;
+    int bld = bld_begin("compute", cs, NULL);
     vkpc_use_begin(); VkResult r = *layout ? vkCreateComputePipelines(g_vk.dev, g_vk.pcache, 1, &ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED; vkpc_use_end();
+    bld_end(bld);
     note_time(t0);
     if (r != VK_SUCCESS) { g_st.failed++; VKRED("compute pipeline %s could not be created (%d): its dispatches are skipped", cs->key, r); put_first(&g_cs, &cs, VK_NULL_HANDLE); return VK_NULL_HANDLE; }
     VkPipeline q = put_first(&g_cs, &cs, p);

@@ -61,6 +61,7 @@ enum { VKP_ALPHA_PC_SIZE = 8 };                                       // {uint f
 VkPipelineLayout vkp_layout_cs(const vks_shader *cs);
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout); // VK_NULL_HANDLE when it cannot be made (logged once per key)
 VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout);
+void vkp_log_building(void);   // the pipelines the driver is compiling now, to the log
 typedef struct { uint64_t graphics, compute, failed, layouts; uint64_t create_ns, max_ns; uint64_t prewarmed, prewarm_ns; } vkp_stats_t;   // prewarmed: made ahead (vkpl_prewarm_start)
 void vkp_stats(vkp_stats_t *s);
 // M6 phase B: background threads make the pipelines of pipelines.tsv (the ones made here before, listed beside the pipeline cache) and of NXRT_VK_PIPELINE_SEED ahead of
