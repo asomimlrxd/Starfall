@@ -8,11 +8,13 @@ import ctypes
 import math
 import os
 import random
+import re
 import tkinter as tk
 from tkinter import font
 
 from . import look, paint
 from .look import px
+from .words import tr
 
 INK = look.INK
 NIGHT = look.BG
@@ -26,6 +28,7 @@ ORANGE = look.PEACH
 SKY = look.CYAN
 ICE = "#afeafb"
 MUTED = look.MUTED
+PIECE = re.compile(r"\s*(?:[\u2e80-\u9fff\uff00-\uffef]|[^\s\u2e80-\u9fff\uff00-\uffef]+)")   # where a line can break: Chinese has no spaces
 DIM = look.DISABLED     # an entry that cannot be chosen now
 LINE_C = look.LINE
 ON_CREAM = "#5b3b34"    # a hint on the selected entry's plate
@@ -111,8 +114,10 @@ class TitleScreen(tk.Canvas):
         self.f_bold = font.Font(family=self.disp, size=13, weight="bold")
         self.f_tag = font.Font(family=self.disp, size=13, weight="bold")
         self.f_device = font.Font(family=self.disp, size=17, weight="bold")
-        self.menu, self.tags, self.card, self.seats, self.footer, self.still = menu, tags, card, seats, footer, still
-        self.entries = [Spot("main" if i == 0 else "row", run, enabled, label, hint) for i, (label, hint, run, enabled) in enumerate(menu)]
+        card = card and Card(tr(card.title), tr(card.text), [(tr(label), run) for label, run in card.buttons], card.alarm)
+        tags = [(tr(title), tr(value), *rest) for title, value, *rest in tags]
+        self.menu, self.tags, self.card, self.seats, self.footer, self.still = menu, tags, card, seats, tr(footer), still
+        self.entries = [Spot("main" if i == 0 else "row", run, enabled, tr(label), tr(hint)) for i, (label, hint, run, enabled) in enumerate(menu)]
         self.main, self.row = self.entries[0], self.entries[1:]
         self.buttons = [Spot("button", run, label=label) for label, run in (card.buttons if card else ())]
         self.seat_spots = [Spot("seat", on_seat, label=f"PLAYER {n}") for n in (1, 2)] if seats is not None else []
@@ -270,7 +275,7 @@ class TitleScreen(tk.Canvas):
         self._draw_link()
         left = px(40)
         self._wordmark(left + px(14), self.top * 0.42, w * 0.46 - left)
-        credit, more = "SwitchRecomp by MZ Labs", "  ·  your own copy, recompiled on your machine"
+        credit, more = "SwitchRecomp by MZ Labs", tr("  ·  your own copy, recompiled on your machine")
         self.create_text(px(42), h - px(20), text=credit + more if self.f_small.measure(credit + more) <= w * 0.5 else credit,
                          font=self.f_small, fill=MUTED, anchor="w")
         if self.footer:
@@ -351,12 +356,12 @@ class TitleScreen(tk.Canvas):
         out = []
         for paragraph in text.split("\n"):
             current = ""
-            for word in paragraph.split():
-                longer = f"{current} {word}".strip()
+            for word in PIECE.findall(" ".join(paragraph.split())):
+                longer = (current + word).strip()
                 if f.measure(longer) <= width or not current:
                     current = longer
                 else:
-                    out.append(current); current = word
+                    out.append(current); current = word.strip()
             out.append(current)
         out = [shortened(line, f, width) for line in out if line]
         if len(out) > lines:
@@ -416,7 +421,7 @@ class TitleScreen(tk.Canvas):
                 break
         head = top + px(14) + big.metrics("ascent")
         text(left + px(22), top + px(14), text=f"P{number}", font=big, fill=tone if seat else DIM, anchor="nw")
-        text(left + px(22) + big.measure(f"P{number}") + px(14), top + px(14) + big.metrics("ascent") * 0.55, text=f"PLAYER {number}",
+        text(left + px(22) + big.measure(f"P{number}") + px(14), top + px(14) + big.metrics("ascent") * 0.55, text=tr(f"PLAYER {number}"),
              font=self.f_tag, fill=MUTED, anchor="w")
         size = int(min(right - left, foot - head - px(16)) * 0.8 / look.SCALE)
         if size >= 40:   # what sits there, large, between the number and the device
@@ -426,15 +431,15 @@ class TitleScreen(tk.Canvas):
         y = bottom - px(22)
         if seat:
             device, kind, detail = seat
-            text(left + px(22), y, text=shortened(detail, self.f_hint, room), font=self.f_hint, fill=MUTED, anchor="sw")
+            text(left + px(22), y, text=shortened(tr(detail), self.f_hint, room), font=self.f_hint, fill=MUTED, anchor="sw")
             y -= self.f_hint.metrics("linespace") + px(2)
-            text(left + px(56), y - px(2), text=shortened(device, self.f_device, room - px(34)), font=self.f_device, fill=INK, anchor="sw")
+            text(left + px(56), y - px(2), text=shortened(tr(device), self.f_device, room - px(34)), font=self.f_device, fill=INK, anchor="sw")
             self.create_image(left + px(22), y, image=paint.icon(kind, tone, 26), anchor="sw", tags="spots")
         else:
-            for words in reversed(self._wrapped("Plug in a controller; Controls says who plays with what", room, 2)):
+            for words in reversed(self._wrapped(tr("Plug in a controller; Controls says who plays with what"), room, 2)):
                 text(left + px(22), y, text=words, font=self.f_hint, fill=MUTED, anchor="sw")
                 y -= self.f_hint.metrics("linespace")
-            text(left + px(22), y - px(2), text="FREE SEAT", font=self.f_device, fill=INK, anchor="sw")
+            text(left + px(22), y - px(2), text=tr("FREE SEAT"), font=self.f_device, fill=INK, anchor="sw")
         if on:
             self.create_rectangle(left - px(5), top - px(5), right + px(5), bottom + px(5), outline=ICE, width=px(2), tags="spots")
 
@@ -444,7 +449,7 @@ class TitleScreen(tk.Canvas):
         image = lambda x, y, picture, anchor="nw": self.create_image(x, y, image=picture, anchor=anchor, tags="spots")
         if self.seats is None:
             for box in self.seat_boxes:
-                text((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, text="Looking for controllers…", font=self.f_hint, fill=MUTED)
+                text((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, text=tr("Looking for controllers…"), font=self.f_hint, fill=MUTED)
         for number, spot in enumerate(self.seat_spots, 1):
             self._draw_seat(number, spot.box, self.seats[number - 1], spot is self.selected)
         left, top, right, bottom = self.main.box
@@ -487,6 +492,7 @@ class TitleScreen(tk.Canvas):
 
     def set_seats(self, seats, hint, footer):
         """The controllers changed: the seats, what PLAY says about them, and what the footer says about the keys."""
+        hint, footer = tr(hint), tr(footer)
         if (seats, hint, footer) != (self.seats, self.main.hint, self.footer):
             self.seats, self.main.hint, self.footer = seats, hint, footer
             self._draw()
@@ -551,7 +557,7 @@ class HeaderStrip(tk.Canvas):
         self.f_title = font.Font(family=look.HEADING, size=25, weight="bold")
         self.f_tab = font.Font(family=look.HEADING, size=17, weight="bold")
         self.f_back = font.Font(family=look.HEADING, size=14, weight="bold")
-        self.title, self.tabs, self.current, self.tall = title, tabs, current, px(height)
+        self.title, self.tabs, self.current, self.tall = tr(title), [(page, tr(said)) for page, said in tabs], current, px(height)
         self.places = [on_back] + [lambda p=page: on_tab(p) for page, _ in tabs]
         self.cursor = next((i + 1 for i, (page, _) in enumerate(tabs) if page == current), 0)
         self.focused = False; self.boxes = []
@@ -582,13 +588,13 @@ class HeaderStrip(tk.Canvas):
     def draw(self):
         self.delete("all")
         w, h = max(self.winfo_width(), 400), self.tall
-        back_w = self.f_back.measure("BACK") + px(22)
+        back_w = self.f_back.measure(tr("BACK")) + px(22)
         tw = self.f_title.measure(self.title) + px(48)
         x0 = px(136)
         self.create_rectangle(0, h - px(8), w, h - px(4), fill=RED, outline="")
         self.create_rectangle(0, h - px(2), w, h, fill=ORANGE, outline="")
         self.create_image(px(24), h / 2, image=paint.shape("before", px(15), SKY), anchor="w")
-        self.create_text(px(46), h / 2, text="BACK", font=self.f_back, fill=INK, anchor="w")
+        self.create_text(px(46), h / 2, text=tr("BACK"), font=self.f_back, fill=INK, anchor="w")
         self.boxes = [(px(14), px(34) + back_w)]
         edge = px(20)
         self.create_image(x0, edge - px(2), image=paint.plate(tw, h - 2 * edge, px(12), CREAM), anchor="nw")

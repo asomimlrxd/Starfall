@@ -12,7 +12,9 @@
 
 int vkc_int(const char *name, int def);   // vk_ctl.c
 static vk_hmap g_sh = {17};   // key → vks_shader (a failed one stays, marked, so it is not retried)
-static SRWLOCK g_shl = SRWLOCK_INIT;   // M6 phase B: the table, the variants and the c1 bank, shared by the replay and the pipeline prewarm (vk_pipe.c)
+static SRWLOCK g_shl = SRWLOCK_INIT;   // M6 phase B: the table and the variants, shared by the replay and the pipeline prewarm (vk_pipe.c)
+static SRWLOCK g_shk[64];              // held while a shader is made (by its key; taken before g_shl): the prewarm's threads make different shaders at the same time
+static SRWLOCK g_c1l = SRWLOCK_INIT;   // the c1 bank
 static VkDescriptorSetLayout g_empty;
 static uint64_t g_loaded, g_failed;
 static struct { VkBuffer buf; vk_alloc mem; VkDeviceSize used, size; } g_c1;   // the c1 bank (host-visible, written once per shader)
@@ -1076,7 +1078,7 @@ const vks_shader *vksh_typed_variant(const vks_shader *cs, const VkFormat *fmt) 
 }
 
 // ---------- The c1 bank ----------
-static int c1_store(vks_shader *s, const uint8_t *data, uint32_t len) {
+static int c1_store_l(vks_shader *s, const uint8_t *data, uint32_t len) {
     VkDeviceSize need = ((VkDeviceSize)len + 255) & ~(VkDeviceSize)255, align = g_vk.props.limits.minUniformBufferOffsetAlignment;
     if (align < 256) align = 256;
     if (!g_c1.buf || g_c1.used + need > g_c1.size) {
@@ -1097,6 +1099,10 @@ static int c1_store(vks_shader *s, const uint8_t *data, uint32_t len) {
     g_c1.used = off + need;
     s->c1buf = g_c1.buf; s->c1off = off; s->c1_len = len;
     return 0;
+}
+static int c1_store(vks_shader *s, const uint8_t *data, uint32_t len) {
+    AcquireSRWLockExclusive(&g_c1l); int r = c1_store_l(s, data, len); ReleaseSRWLockExclusive(&g_c1l);
+    return r;
 }
 
 static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
@@ -1191,7 +1197,7 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
         uint32_t *precise = vkspv_no_contraction(w, nw, &precise_words, &count, g_vk.no_contraction >= VK_NO_CONTRACTION_GRAPHICS_FMA);
         if (precise) { free(w); w = precise; nw = precise_words; }
         if (count) {
-            static unsigned patched[3];
+            static _Atomic unsigned patched[3];
             int kind = s->stage == VKS_FS ? 1 : s->stage == VKS_CS ? 2 : 0;
             unsigned total = ++patched[kind];
             if (total <= 4 || !(total % 100))
@@ -1341,37 +1347,44 @@ fail:
 }
 
 _Atomic uint64_t g_t_shmake;   // time spent making shaders at first use (vk_replay.c's slow frame line)
-static vks_shader *get_l(const nxs_shader *n) {   // g_shl held
-    vks_shader *s = vk_hm_get(&g_sh, n->key);
-    if (s == &g_failed_mark) return NULL;
+static vks_shader *peek_s(const char *key) {   // made already (or &g_failed_mark), counted as used; NULL when not
+    AcquireSRWLockExclusive(&g_shl); vks_shader *s = vk_hm_get(&g_sh, key); if (s && s != &g_failed_mark) s->uses++; ReleaseSRWLockExclusive(&g_shl);
+    return s;
+}
+static vks_shader *get_s(const nxs_shader *n, int first_use) {
+    vks_shader *s = peek_s(n->key);
+    if (s) return s == &g_failed_mark ? NULL : s;
+    SRWLOCK *lk = &g_shk[(unsigned)(hexval(n->key[14]) * 16 + hexval(n->key[15])) & 63];
+    AcquireSRWLockExclusive(lk);
+    s = peek_s(n->key);   // another thread made it meanwhile
     if (!s) {
         const char *why = NULL;
         uint64_t t0 = now_ns();
         s = vksh_make(n->key, n->spv, n->spv_size, n->json, n->json_size, &why);
-        atomic_fetch_add(&g_t_shmake, now_ns() - t0);
-        if (!s) { g_failed++; VKRED("shader %s cannot be used: %s; its draws are skipped", n->key, why ? why : "?"); vk_hm_put(&g_sh, n->key, &g_failed_mark); return NULL; }
-        g_loaded++;
-        vk_hm_put(&g_sh, n->key, s);
-        { char k[128]; int o = 0; int cnt[VKB_UNKNOWN + 1] = {0}; for (int i = 0; i < s->nb; i++) cnt[s->b[i].kind]++;
+        if (first_use) atomic_fetch_add(&g_t_shmake, now_ns() - t0);
+        if (s) s->uses++;
+        AcquireSRWLockExclusive(&g_shl);
+        if (s) g_loaded++; else g_failed++;
+        vk_hm_put(&g_sh, n->key, s ? s : &g_failed_mark);
+        ReleaseSRWLockExclusive(&g_shl);
+        if (!s) VKRED("shader %s cannot be used: %s; its draws are skipped", n->key, why ? why : "?");
+        else { char k[128]; int o = 0; int cnt[VKB_UNKNOWN + 1] = {0}; for (int i = 0; i < s->nb; i++) cnt[s->b[i].kind]++;
           static const char *nm[] = {"", "support", "cbuf", "c1", "drv", "sbuf", "tex", "tbuf", "img", "ubop", "sbuf_ubo", "tex_ubo", "?"};
           for (int i = 1; i <= VKB_UNKNOWN; i++) if (cnt[i]) o += snprintf(k + o, sizeof k - o, " %s %d", nm[i], cnt[i]);
           VKLOG("shader %s (%s):%s%s%s", n->key, s->stage == VKS_VS ? "vertex" : s->stage == VKS_FS ? "fragment" : s->stage == VKS_CS ? "compute" : s->stage == VKS_GS ? "geometry" : "tessellation", k,
                 s->drv_read[0] || s->drv_read[2] ? " (reads driver segments)" : "", s->s2cs ? " (Switch 2 compute bank)" : ""); }
     }
-    s->uses++;
-    return s;
+    ReleaseSRWLockExclusive(lk);
+    return s == &g_failed_mark ? NULL : s;
 }
 const vks_shader *vksh_get(const prog_t *p, unsigned i) {
     const nxs_shader *n = NULL;
     if (!p || nxs_resolve(p, i, &n) != 1 || !n) return NULL;
-    AcquireSRWLockExclusive(&g_shl); vks_shader *s = get_l(n); ReleaseSRWLockExclusive(&g_shl);
-    return s;
+    return get_s(n, 1);
 }
 const vks_shader *vksh_by_key(const char *key) {
     const nxs_shader *n = nxs_peek(key);
-    if (!n) return NULL;
-    AcquireSRWLockExclusive(&g_shl); vks_shader *s = get_l(n); ReleaseSRWLockExclusive(&g_shl);
-    return s;
+    return n ? get_s(n, 0) : NULL;
 }
 
 int vksh_init(void) {

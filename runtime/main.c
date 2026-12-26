@@ -80,9 +80,12 @@ static void rt_note_hint(u64 pc){
 done:
   pm_unlock(&g_hint_lock); }
 
+/* the files hold the addresses of the usual layout, whatever layout this module was compiled for */
+static u64 hints_shift(void){ return g_mod && g_mod->nmods? g_mod->mods[0].base-AS_LOW : 0; }
+
 void save_hints(void){
   if(!g_hints_dirty) return; FILE* f=fopen(g_hints_path,"w"); if(!f) return;
-  pm_lock(&g_hint_lock); for(int i=0;i<g_nhints;i++) fprintf(f,"%llx\n",(unsigned long long)g_hints[i]); g_hints_dirty=0; pm_unlock(&g_hint_lock); fclose(f); }
+  pm_lock(&g_hint_lock); for(int i=0;i<g_nhints;i++) fprintf(f,"%llx\n",(unsigned long long)(g_hints[i]-hints_shift())); g_hints_dirty=0; pm_unlock(&g_hint_lock); fclose(f); }
 
 static void load_hints(void){
   if(g_code_hi>g_code_lo) g_hint_bitmap=calloc((size_t)((g_code_hi-g_code_lo+31)/32),sizeof *g_hint_bitmap);
@@ -92,6 +95,7 @@ static void load_hints(void){
   while(fgets(line,sizeof line,f)){
     u64 pc=strtoull(line,NULL,16);
     if(!pc) continue;
+    pc+=hints_shift();
     if(!append_hint(pc)) break;
     u8 bit=0;
     _Atomic u8* slot=hint_slot(pc,&bit);
@@ -611,14 +615,11 @@ int swr_main(int argc, char** argv){
     backend_list_gamepads();
     return 0;
   }
-#ifdef _WIN32
-  if(argc==2 && !strcmp(argv[1],"--check-addresses")){   /* before a long build: does this PC give the game its addresses? */
-    extern int plat_identity_early(void), g_address_check;
-    if(!getenv("SWR_IDMEM_TRY")){ puts("Orbitals address check v1"); fflush(stdout); }
-    _putenv("SWR_IDMEM=1"); g_address_check=1; plat_identity_early();
-    return 0;
+  if(argc==2 && !strcmp(argv[1],"--check-memory")){
+    extern int plat_identity_check(void);
+    puts("Orbitals memory check v1");
+    return plat_identity_check();
   }
-#endif
   split_path(argv[0]);
 #ifdef SWR_LAN_TEST_SIDECAR
   /* The optional test executable shares the installed game module and data. */

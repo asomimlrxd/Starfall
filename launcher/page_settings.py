@@ -3,7 +3,7 @@
 
 import re
 
-from . import dialogs, graphics, navigation
+from . import dialogs, graphics, navigation, words
 from .core import (UPDATE_REPOSITORY, BUTTON_LAYOUTS, DEFAULT_SETTINGS, FRAME_GENERATION_ENV, UPSCALE_ENV, UPSCALE_QUALITY, FOV_CHOICES, FPS_COUNTER_CORNERS, GYRO_BUTTONS, GYRO_BUTTON_MODES, GYRO_MODES, GYRO_SENSITIVITIES,
                    LOG, WINDOWS, LauncherError, gamepad_inventory, gpu_writeback_mode, graphics_settings, upscaler_files_missing)
 from .look import native_size
@@ -268,6 +268,10 @@ class ControlsPage(SettingsPage):
 class GeneralPage(SettingsPage):
     def build(self):
         rows, app = self.rows, self.app
+        rows.group("Language")
+        rows.choice("Language", tuple(words.LANGUAGES), lambda: app.profiles.data.get("language", "auto"), self.set_language,
+                    "The language of this launcher. Automatic follows your system. The game has its own language, and messages from the "
+                    "tools stay in English.", show=words.LANGUAGES.get, default=("auto",))
         rows.group("Sound")
         rows.choice("Volume", tuple(range(0, 101, 5)), show=lambda v: f"{v} %", describe="The game's volume.", enabled=self.free,
                     **self.setting("volume"))
@@ -316,6 +320,11 @@ class GeneralPage(SettingsPage):
         rows.group("Problem reports")
         rows.entry("GitHub issues page", lambda: app.profiles.data.get("issues", ""), self.set_issues,
                    "Where TOOLS' GitHub issues goes. Reports are never sent by the launcher.")
+
+    def set_language(self, code):
+        self.app.profiles.update(language=code)
+        words.use(code)
+        self.app.root.after_idle(self.app.refresh)   # the page again, once this row is done
 
     def set_issues(self, text):
         url = text.rstrip("/")

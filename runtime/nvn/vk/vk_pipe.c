@@ -25,6 +25,7 @@ static int g_failed_mark, g_building_mark;
 static SRWLOCK g_pl = SRWLOCK_INIT;
 static __thread int t_prewarm;   // this thread is a prewarm thread: its pipelines count apart and are not listed again
 static uint64_t g_as_ns;         // their creation time (the builder threads, below)
+static __thread int t_batch;     // this thread makes its share of a batch (vkp_compute_ahead)
 static __thread int t_async;     // this thread makes the replay's new pipelines in the background: their time is no stall where they are drawn
 int vkc_int(const char *name, int def);
 static void manifest_note_gfx(const vkp_gkey *k);
@@ -214,9 +215,20 @@ VkPipelineLayout vkp_layout_cs(const vks_shader *cs) {
 }
 
 // ---------- Graphics pipelines ----------
+// How many threads make pipelines at once, at start and in vkp_compute_ahead. NXRT_VK_PIPE_THREADS overrides it
+enum { PW_THREADS = 8 };
+static int builder_threads(void) {
+    static int v;
+    if (!v) {
+        SYSTEM_INFO si; GetSystemInfo(&si); int half = (int)si.dwNumberOfProcessors / 2, n = vkc_int("pipe_threads", half < 2 ? 2 : half);
+        v = n < 1 ? 1 : n > PW_THREADS ? PW_THREADS : n;
+    }
+    return v;
+}
 static void note_time(uint64_t t0) {
     uint64_t d = now_ns() - t0;
-    if (t_prewarm) { g_st.prewarm_ns += d; return; }   // made ahead of its use: no stall where it is drawn
+    if (t_batch) return;   // vkp_compute_ahead counts the wait of the whole batch
+    if (t_prewarm) { __atomic_fetch_add(&g_st.prewarm_ns, d, __ATOMIC_RELAXED); return; }   // made ahead of its use: no stall where it is drawn
     if (t_async) { g_as_ns += d; return; }
     g_st.create_ns += d; if (d > g_st.max_ns) g_st.max_ns = d;
 }
@@ -511,7 +523,7 @@ static VkPipeline make_graphics(const vkp_gkey *k, VkPipelineLayout *layout, uin
         p = gpl_link(k, &ci, &gl);
         if (p) { *layout = gl; note_time(t0); g_st_gpl_linked++;
                  VkPipeline q = put_first(&g_gfx, k, p); g_gpl_layout_put(k, gl);
-                 if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.graphics++; manifest_note_gfx(k); } }
+                 if (q == p) { if (t_prewarm) __atomic_fetch_add(&g_st.prewarmed, 1, __ATOMIC_RELAXED); else { g_st.graphics++; manifest_note_gfx(k); } }
                  t_last.ok = 0; return q; }
         g_st_gpl_failed++;
     }
@@ -527,7 +539,7 @@ static VkPipeline make_graphics(const vkp_gkey *k, VkPipelineLayout *layout, uin
         put_first(&g_gfx, k, VK_NULL_HANDLE); return VK_NULL_HANDLE;
     }
     VkPipeline q = put_first(&g_gfx, k, p);
-    if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.graphics++; manifest_note_gfx(k); } vkpc_note_created(1); }
+    if (q == p) { if (t_prewarm) __atomic_fetch_add(&g_st.prewarmed, 1, __ATOMIC_RELAXED); else { g_st.graphics++; manifest_note_gfx(k); } vkpc_note_created(1); }
     return q;
 }
 
@@ -593,15 +605,38 @@ VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout) {
     note_time(t0);
     if (r != VK_SUCCESS) { g_st.failed++; VKRED("compute pipeline %s could not be created (%d): its dispatches are skipped", cs->key, r); put_first(&g_cs, &cs, VK_NULL_HANDLE); return VK_NULL_HANDLE; }
     VkPipeline q = put_first(&g_cs, &cs, p);
-    if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.compute++; manifest_note_cs(cs); } vkpc_note_created(1); }
+    if (q == p) { if (t_prewarm) __atomic_fetch_add(&g_st.prewarmed, 1, __ATOMIC_RELAXED); else { __atomic_fetch_add(&g_st.compute, 1, __ATOMIC_RELAXED); manifest_note_cs(cs); } vkpc_note_created(1); }
     return q;
+}
+int vkp_compute_made(const vks_shader *cs) {
+    AcquireSRWLockShared(&g_pl); void *hit = vk_hm_get(&g_cs, &cs); ReleaseSRWLockShared(&g_pl);
+    return hit != NULL;
+}
+// Compute pipelines the replay needs now, made at the same time on several threads: one at a time, a new place that starts with four of them stopped the
+// picture four times as long (60 to 90 ms each). Returns when all are made, so no dispatch is skipped. The caller makes its share
+typedef struct { const vks_shader *const *cs; int n; _Atomic int next; } cs_batch;
+static unsigned __stdcall batch_main(void *a) {
+    cs_batch *b = a; VkPipelineLayout l;
+    t_batch = 1;
+    for (int i; (i = atomic_fetch_add(&b->next, 1)) < b->n;) vkp_compute(b->cs[i], &l);
+    t_batch = 0;
+    return 0;
+}
+void vkp_compute_ahead(const vks_shader *const *cs, int n) {
+    uint64_t t0 = now_ns(); cs_batch b = {cs, n}; HANDLE th[PW_THREADS]; int nt = 0, want = builder_threads();
+    if (want > n) want = n;
+    for (int i = 1; i < want; i++) if ((th[nt] = (HANDLE)_beginthreadex(NULL, 0, batch_main, &b, 0, NULL))) nt++;
+    batch_main(&b);
+    for (int i = 0; i < nt; i++) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+    note_time(t0);
+    if (now_ns() - t0 > 20000000ull) VKLOG("%d compute pipelines made together in %.0f ms on %d threads", n, (now_ns() - t0) / 1e6, nt + 1);
 }
 
 void vkp_stats(vkp_stats_t *s) { *s = g_st; }
 
 // ---------- M6 phase B: the pipeline manifest and the prewarm ----------
 // Every graphics and compute pipeline the replay makes is listed in pipelines.tsv beside the pipeline cache (vk_pcache.c's folder), device-independently: its shaders
-// by key with the variants that made them, then the rest of its key in hex (trailing zeros left out). At start two threads at below-normal priority make every
+// by key with the variants that made them, then the rest of its key in hex (trailing zeros left out). At start half of the processor's threads (2 to 8), at below-normal priority, make every
 // pipeline listed there and in a seed list (NXRT_VK_PIPELINE_SEED: the same format from any device, e.g. one the installer ships) whose shaders the cache has, in the
 // order listed, while the game boots and loads: a pipeline made ahead is found where it is first drawn, so an empty pipeline cache no longer stalls that frame (M5-C,
 // M6 phase A: single stalls up to ~2 s in the first minute). The replay's own misses are still made on the spot. NXRT_VK_PREWARM=0 turns the prewarm off,
@@ -649,7 +684,7 @@ static void manifest_close(void) {
 }
 
 typedef struct { char sh[5][64]; uint8_t tail[sizeof(vkp_gkey)]; uint16_t tn; uint8_t cs; } pw_ent;
-static struct { pw_ent *e; int n, cap; _Atomic int next, skipped, threads; _Atomic int stop; HANDLE th[2]; uint64_t t0; } g_pw;
+static struct { pw_ent *e; int n, cap; _Atomic int next, skipped, threads; _Atomic int stop; HANDLE th[PW_THREADS]; int nth; uint64_t t0; } g_pw;
 static void pw_read(const wchar_t *path, const char *what) {   // the entries of one list (lines seen before are not listed again)
     FILE *f = _wfopen(path, L"rb"); if (!f) return;
     char l[2048]; int n0 = g_pw.n;
@@ -707,8 +742,8 @@ static unsigned __stdcall pw_main(void *a) {
         vkp_graphics(&k, &l);
     }
     if (atomic_fetch_sub(&g_pw.threads, 1) == 1 && !atomic_load(&g_pw.stop))
-        VKLOG("pipeline prewarm done: %llu of %d listed made ahead (%.1f s of creation on 2 background threads), %d skipped (their shaders are not in the cache: another game version), "
-              "the rest there already; %.1f s after start", (unsigned long long)g_st.prewarmed, g_pw.n, g_st.prewarm_ns / 1e9, (int)g_pw.skipped, (now_ns() - g_pw.t0) / 1e9);
+        VKLOG("pipeline prewarm done: %llu of %d listed made ahead (%.1f s of creation on %d background threads), %d skipped (their shaders are not in the cache: another game version), "
+              "the rest there already; %.1f s after start", (unsigned long long)g_st.prewarmed, g_pw.n, g_st.prewarm_ns / 1e9, g_pw.nth, (int)g_pw.skipped, (now_ns() - g_pw.t0) / 1e9);
     return 0;
 }
 void vkpl_prewarm_start(void) {
@@ -719,13 +754,13 @@ void vkpl_prewarm_start(void) {
     NVN_ENV_PATH(seed, "NXRT_VK_PIPELINE_SEED");
     if (seed && *seed && MultiByteToWideChar(CP_UTF8, 0, seed, -1, p, MAX_PATH)) pw_read(p, "the seed list, NXRT_VK_PIPELINE_SEED");
     if (!g_pw.n) return;
-    g_pw.t0 = now_ns(); atomic_store(&g_pw.threads, 2);
-    for (int i = 0; i < 2; i++) g_pw.th[i] = (HANDLE)_beginthreadex(NULL, 0, pw_main, NULL, 0, NULL);
+    g_pw.t0 = now_ns(); g_pw.nth = builder_threads(); atomic_store(&g_pw.threads, g_pw.nth);
+    for (int i = 0; i < g_pw.nth; i++) g_pw.th[i] = (HANDLE)_beginthreadex(NULL, 0, pw_main, NULL, 0, NULL);
 }
 static void prewarm_stop(void) {
     as_stop();
     atomic_store(&g_pw.stop, 1);
-    for (int i = 0; i < 2; i++) if (g_pw.th[i]) { WaitForSingleObject(g_pw.th[i], INFINITE); CloseHandle(g_pw.th[i]); g_pw.th[i] = NULL; }
+    for (int i = 0; i < g_pw.nth; i++) if (g_pw.th[i]) { WaitForSingleObject(g_pw.th[i], INFINITE); CloseHandle(g_pw.th[i]); g_pw.th[i] = NULL; }
     free(g_pw.e); memset(&g_pw, 0, sizeof g_pw);
 }
 

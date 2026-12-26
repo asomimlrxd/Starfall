@@ -41,7 +41,7 @@ def liftoff(argv=None):
                                    "Choose No to start with a new portable profile.", parent=root):
                 migrate_portable_data(default, local, kit)
         with instance_lock(local), setup_logging(local):
-            app = Launcher(root, local, args.game_dir, kit=kit, runtime_override=args.runtime_override)
+            app = Launcher(root, local, args.game_dir, kit=kit, runtime_override=args.runtime_override, language="auto")
             root.deiconify()
             root.mainloop()
         if getattr(app, "next_kit", None):

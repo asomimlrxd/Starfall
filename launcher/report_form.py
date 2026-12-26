@@ -7,12 +7,13 @@ from tkinter import ttk
 from . import dialogs
 from .core import LauncherError, latest_run
 from .look import BG, CYAN, ENTRY, INK, LINE, MUTED, PEACH, headline, label, px, text_box
+from .words import Said, tr
 from .reports import ISSUE_TYPES, create_report, report_saves
 
 
 def show_text(parent, title, content):
     view = tk.Toplevel(parent, bg=BG)
-    view.title(title)
+    view.title(tr(title))
     view.geometry(f"{px(660)}x{px(490)}")
     view.transient(parent)
     box = text_box(view)
@@ -34,7 +35,7 @@ class ReportForm:
     def __init__(self, app):
         self.app = app
         self.window = tk.Toplevel(app.root, bg=BG)
-        self.window.title("Report a problem · Orbitals")
+        self.window.title(tr("Report a problem · Orbitals"))
         self.window.transient(app.root)
         self.window.minsize(px(680), px(560))
         self.window.geometry(f"{px(780)}x{px(640)}")
@@ -83,7 +84,7 @@ class ReportForm:
              ("launcher_logs", "Launcher logs", True), ("hardware", "Hardware", True),
              ("version", "Versions", True), ("settings", "Settings", True))):
             self.options[key] = tk.BooleanVar(value=enabled)
-            check = ttk.Checkbutton(checkboxes, text=title, variable=self.options[key])
+            check = ttk.Checkbutton(checkboxes, text=tr(title), variable=self.options[key])
             check.grid(row=index // 3, column=index % 3, sticky="w", padx=(0, px(9)))
             if not enabled:
                 check.state(["disabled"])
@@ -93,12 +94,12 @@ class ReportForm:
             self.saves = {}
         self.options["saves"] = tk.BooleanVar(value=False)
         save_title = "Choose saves…" if self.saves else "Saves · unavailable"
-        save = ttk.Checkbutton(checkboxes, text=save_title, variable=self.options["saves"], command=self.choose_saves)
+        save = ttk.Checkbutton(checkboxes, text=tr(save_title), variable=self.options["saves"], command=self.choose_saves)
         save.grid(row=1, column=2, sticky="w")
         if not self.saves:
             save.state(["disabled"])
         self.selected_saves = ()
-        self.status = tk.StringVar(value="Maximum package size · 24 MB")
+        self.status = Said(value="Maximum package size · 24 MB")
         label(body, textvariable=self.status, color=CYAN, size=9, wraplength=px(660)).pack(anchor="w", pady=(px(1), px(6)))
         actions = tk.Frame(body, bg=BG)
         actions.pack(fill="x")
@@ -119,7 +120,7 @@ class ReportForm:
             self.selected_saves = ()
             return
         view = tk.Toplevel(self.window, bg=BG, padx=px(15), pady=px(13))
-        view.title("Save copies")
+        view.title(tr("Save copies"))
         view.transient(self.window)
         dialogs.grab(view)
         label(view, "Choose the files you want to attach.", bold=True).pack(anchor="w")
@@ -176,7 +177,7 @@ class ReportForm:
             return
         report = result
         view = tk.Toplevel(self.window, bg=BG, padx=px(13), pady=px(12))
-        view.title("Report preview")
+        view.title(tr("Report preview"))
         view.transient(self.window)
         view.geometry(f"{px(700)}x{px(560)}")
         dialogs.grab(view)

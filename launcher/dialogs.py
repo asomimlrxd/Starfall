@@ -5,6 +5,7 @@ Mode, where a window of their own may not. Each returns when it is answered."""
 import tkinter as tk
 from tkinter import ttk
 
+from .words import tr
 from .look import BG, BLUE_D, CYAN, ENTRY, INK, LINE, MUTED, RED, SHADOW, headline, label, px
 
 open_dialogs = []   # the innermost last
@@ -92,7 +93,7 @@ class Dialog:
         row.pack(anchor="w", pady=(px(8), 0))
         self.buttons = []
         for number, text in enumerate(labels):
-            button = ttk.Button(row, text=text.upper(), command=lambda n=number: self.take(n), style="Play.TButton" if not number and not alarm else "TButton")
+            button = ttk.Button(row, text=tr(text).upper(), command=lambda n=number: self.take(n), style="Play.TButton" if not number and not alarm else "TButton")
             button.pack(side="left", padx=(0, px(8)))
             button.bind("<Return>", lambda e, n=number: self.take(n))
             for key, x, y in (("<Left>", -1, 0), ("<Right>", 1, 0), ("<Up>", 0, -1), ("<Down>", 0, 1)):

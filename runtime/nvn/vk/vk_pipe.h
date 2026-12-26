@@ -61,6 +61,8 @@ enum { VKP_ALPHA_PC_SIZE = 8 };                                       // {uint f
 VkPipelineLayout vkp_layout_cs(const vks_shader *cs);
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout); // VK_NULL_HANDLE when it cannot be made (logged once per key)
 VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout);
+int vkp_compute_made(const vks_shader *cs);                          // made already (or known to fail)
+void vkp_compute_ahead(const vks_shader *const *cs, int n);          // makes them all at the same time, and waits for them
 void vkp_log_building(void);   // the pipelines the driver is compiling now, to the log
 typedef struct { uint64_t graphics, compute, failed, layouts; uint64_t create_ns, max_ns; uint64_t prewarmed, prewarm_ns; } vkp_stats_t;   // prewarmed: made ahead (vkpl_prewarm_start)
 void vkp_stats(vkp_stats_t *s);

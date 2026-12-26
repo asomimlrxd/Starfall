@@ -5,9 +5,11 @@ Every row is one widget for the mouse, the keyboard and a controller: up and dow
 value, Enter takes the next one. A value is saved as soon as it changes; the caller's `get` and `set` know where."""
 
 import tkinter as tk
+from unicodedata import east_asian_width
 
 from . import look, paint
 from .dialogs import focused
+from .words import tr
 from .look import BG, BLUE, BLUE_D, CYAN, DISABLED, ENTRY, INK, LINE, MUTED, PANEL, PEACH, PINK_D, RAIL, RED, SELECTED, headline, label, px
 
 OFF = "#0a1a28"   # a row that cannot be used now
@@ -96,12 +98,18 @@ class Row(tk.Frame):
         self.dress()
 
 
+def columns(text):
+    """How many digits wide a text is: a Chinese character takes two."""
+    return sum(2 if east_asian_width(c) in "WF" else 1 for c in text)
+
+
 class ChoiceRow(Row):
     """A value out of `values` (a list, or a function giving one), shown through `show`."""
 
     def __init__(self, rows, caption, values, get, set_, describe, *, show=str, default=None, other=None, **options):
         super().__init__(rows, caption, describe, **options)
-        self.values, self.get, self.set, self.show, self.default, self.other = values, get, set_, show, default, other
+        self.values, self.get, self.set, self.default, self.other = values, get, set_, default, other
+        self.show = lambda value: tr(show(value))
         self.later = label(self, cursor="hand2", width=px(24), image=paint.shape("next", px(14), CYAN), anchor="center")
         self.later.pack(side="right", padx=(0, px(16)))
         self.value = label(self, "", anchor="center", cursor="hand2", justify="center", bold=True)
@@ -141,7 +149,7 @@ class ChoiceRow(Row):
                                  command=lambda v=value: self.take(v))
         if self.other:
             menu.add_separator()
-            menu.add_command(label=self.other[0], command=lambda: (self.other[1](), self.rows.sync()))
+            menu.add_command(label=tr(self.other[0]), command=lambda: (self.other[1](), self.rows.sync()))
         try:
             menu.tk_popup(self.value.winfo_rootx(), self.value.winfo_rooty() + self.value.winfo_height())
         finally:
@@ -151,7 +159,7 @@ class ChoiceRow(Row):
         super().sync()
         choices, value = self.choices(), self.get()
         # (wide enough for the widest value, so the arrows stay under the pointer)
-        self.value.configure(text=self.show(value), width=min(30, max(len(self.show(choice)) for choice in choices) + 1))
+        self.value.configure(text=self.show(value), width=min(30, max(columns(self.show(choice)) for choice in choices) + 1))
         self.tint(self.chosen and self.keyed and self.on)
         changed = self.on and self.default is not None and value != self.default[0]
         self.dot.configure(text="•" if changed else "")
@@ -197,7 +205,7 @@ class ActionRow(Row):
 
     def sync(self):
         super().sync()
-        self.button.configure(text=(self.text() if callable(self.text) else self.text).upper())
+        self.button.configure(text=tr(self.text() if callable(self.text) else self.text).upper())
         self.tint(self.chosen and self.keyed and self.on)
 
     def tint(self, lit):

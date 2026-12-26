@@ -1,7 +1,7 @@
 # Orbitals PC Recomp, a work based on SwitchRecomp by MZ Labs. GNU AGPL v3.0 with the additional terms of NOTICE.txt (LICENSE.txt).
 """Pictures of every page of the launcher, with a stand-in installation and no network, to look at a change (not a test):
 
-  python -B -m launcher.tests.shots OUT [--size 1160x755 --size 880x650] [--dpi 144]
+  python -B -m launcher.tests.shots OUT [--size 1160x755 --size 880x650] [--dpi 144] [--language pt]
 
 Needs Pillow. On Windows it takes the window itself; elsewhere the screen where it is, so leave it in front."""
 import argparse
@@ -42,6 +42,7 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--size", action="append")
     parser.add_argument("--dpi", type=float, default=96)
+    parser.add_argument("--language", default="en")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     fonts.load()
@@ -55,7 +56,7 @@ def main():
                 root = tk.Tk()
                 local = Path(folder) / f"{state}-{size}"
                 with core.setup_logging(local):
-                    app = ui.Launcher(root, local, installed)
+                    app = ui.Launcher(root, local, installed, language=args.language)
                     root.geometry(f"{size}+20+20"); root.update(); root.focus_force()
                     for name in ("Graphics", "Controls", "Settings", "Saves", "Files", "Tools"):
                         app.show(name)

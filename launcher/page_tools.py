@@ -8,6 +8,7 @@ from tkinter import filedialog
 from . import desktop, dialogs, steam
 from .core import RELEASES_URL, WINDOWS, latest_run, runtime_info, setup_log
 from .rows import Rows
+from .words import tr
 
 
 class RowsPage:
@@ -48,13 +49,13 @@ class SavesPage(RowsPage):
 
     def restore(self):
         self.app.guard()
-        path = filedialog.askdirectory(parent=self.app.root, title="Save folder to import")
+        path = filedialog.askdirectory(parent=self.app.root, title=tr("Save folder to import"))
         if path and dialogs.confirm(self.app.root, "Restore the saves", "Replace the saves in use? A copy of them is kept.", yes="Replace"):
             self.copy(lambda: self.app.profiles.restore(Path(path)))
 
     def export(self):
         self.app.guard()
-        path = filedialog.askdirectory(parent=self.app.root, title="Destination folder")
+        path = filedialog.askdirectory(parent=self.app.root, title=tr("Destination folder"))
         if path:
             self.copy(lambda: self.app.profiles.export(Path(path)))
 

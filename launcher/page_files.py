@@ -9,6 +9,7 @@ from tkinter import filedialog, ttk
 from .core import REPO, WINDOWS, game_release, game_source, outdated_release, setup_log, shader_preparation, source_lacks
 from . import dialogs, nup, paint
 from .look import BG, BLUE, CYAN, INK, MUTED, PANEL, PEACH, RED, card, headline, label, px
+from .words import tr
 
 DISK_GIB = 5
 TEXT_WIDTH = 690
@@ -210,7 +211,7 @@ class FilesPage:
     def choose(self):
         app = self.app
         app.guard()
-        path = filedialog.askdirectory(parent=app.root, title="Folder extracted from your copy (with exefs and romfs)")
+        path = filedialog.askdirectory(parent=app.root, title=tr("Folder extracted from your copy (with exefs and romfs)"))
         if path:
             app.set_source(path)
             app.refresh()
@@ -218,7 +219,7 @@ class FilesPage:
     def choose_nup(self):
         app = self.app
         app.guard()
-        path = filedialog.askopenfilename(parent=app.root, title="NUP containing your copy of the base game",
+        path = filedialog.askopenfilename(parent=app.root, title=tr("NUP containing your copy of the base game"),
                                           filetypes=[("NUP archives", ("*.nup", "*.NUP"))])
         if path:
             app.set_source(path, from_nup=True)
@@ -227,7 +228,7 @@ class FilesPage:
     def choose_destination(self):
         app = self.app
         app.guard()
-        path = filedialog.askdirectory(parent=app.root, title="Choose the installation folder")
+        path = filedialog.askdirectory(parent=app.root, title=tr("Choose the installation folder"))
         if path:
             app.install_target = Path(path)
             app.refresh()

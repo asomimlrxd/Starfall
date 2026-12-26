@@ -3,6 +3,27 @@
 Starfall's own releases come first. Below them is the history of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp), the
 version Starfall is built on, as Liftoff wrote it. The upstream recompiler's own history is in [CHANGELOG.txt](CHANGELOG.txt).
 
+## Starfall v0.2.4
+
+Built on Liftoff v0.2.1, with two fixes from its v0.2.2 betas. From v0.2.2 the game code does not need to be recompiled: the launcher offers
+a quick update. From v0.2.0 or v0.2.1 only the files that changed are compiled; older installations compile everything again.
+
+- **The launcher speaks Portuguese (Portugal), Spanish, French and simplified Chinese.** It follows the system's language; Settings,
+  General has a Language row to choose another. Messages from the build tools stay in English, and so do problem reports. The game has its
+  own language setting. The translations have not been read by native speakers of Spanish, French and Chinese: corrections are welcome
+  in `launcher/assets/languages`.
+- **Shorter waits for shaders.** The list of shaders made at the start uses up to 8 threads instead of 2, and they no longer wait for each
+  other to read them. New compute shaders that a scene needs at the same time are made together; the picture still waits for them, so nothing
+  is left out. With no shader made before, on a laptop with 16 threads: the list is ready in 12.5 s instead of 36, and the pauses for new
+  compute shaders in the opening add up to 1.9 s instead of 3.3. With the shaders already made there is little difference.
+- Problem reports include `pipelines.tsv`, the list of shaders that PC met (names and drawing states only), so the next versions can have
+  them ready.
+- **The game starts on PCs where Windows gives it no memory below 2 GB** (Liftoff #85, seen with Windows 11 26H2). On those PCs only, setup
+  compiles the game for other addresses; an installation that could not start is offered that recompilation, once. From Liftoff v0.2.2-beta,
+  where two players confirmed it. It replaces the check of v0.2.3.
+- **A hitch no longer leaves a delay behind.** After a pause, the picture could stay up to about 30 ms late until the next one. From Liftoff
+  v0.2.2-beta.
+
 ## Starfall v0.2.3
 
 Built on Liftoff v0.2.1, like v0.2.2. From v0.2.2 the game code does not need to be recompiled: the launcher offers a quick update.

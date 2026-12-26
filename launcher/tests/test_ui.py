@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from launcher import core, desktop, dialogs, graphics, look, page_files, page_settings, page_tools, report_form, rows, ui
+from launcher import core, desktop, dialogs, graphics, look, page_files, page_settings, page_tools, report_form, rows, ui, words
 from launcher.neo import TitleScreen
 from launcher.ui import Launcher
 from launcher.tests.test_launcher import build_fixture
@@ -99,6 +99,15 @@ class LauncherWindow(unittest.TestCase):
 
 
 class LauncherWindowTest(LauncherWindow):
+    def test_a_language_shows_at_once_and_is_kept(self):
+        self.addCleanup(words.use, "en")
+        app = self.window()
+        app.show("Settings")
+        self.row(app, "Language").take("pt")
+        self.spin(0.1)
+        self.assertIn("Idioma (Language)", [w.cget("text") for w in self.row(app, "Language").winfo_children()])
+        self.assertEqual(app.profiles.data["language"], "pt")
+
     def build(self, game=None):
         local = self.root / "local"
         local.mkdir(exist_ok=True)

@@ -4,6 +4,7 @@
 import tkinter as tk
 from tkinter import font, ttk
 
+from . import words
 from .core import WINDOWS
 
 # Starfall's palette, taken from Orbitals' own screens: the night of space, its teal nebula, the logo's cream, the red of its title
@@ -116,7 +117,7 @@ def headline(parent, text="", size=17, **options):
 def label(parent, text="", *, color=INK, size=10, bold=False, bg=None, font_family=None, style=None, **options):
     family = font_family or font.nametofont("TkDefaultFont").actual("family")
     # left-aligned unless the caller says otherwise (passing anchor or justify here twice raised a TypeError: the home page did not open)
-    return tk.Label(parent, text=text, fg=color, bg=bg or parent.cget("bg"), font=(family, size, style or ("bold" if bold else "normal")),
+    return words.Label(parent, text=text, fg=color, bg=bg or parent.cget("bg"), font=(family, size, style or ("bold" if bold else "normal")),
                     **{"anchor": "w", "justify": "left", **options})
 
 

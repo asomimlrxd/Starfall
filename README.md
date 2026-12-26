@@ -3,12 +3,13 @@
 **Starfall is a native PC port of *Orbitals* for Windows, made by static recompilation.**
 Co-op space adventure, split screen, controllers, the game's own rendering — running natively on Vulkan, built on your PC from your own copy.
 
-**v0.2.3** · [Getting started](#getting-started) · [Releases](https://github.com/asomimlrxd/Starfall/releases) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
+**v0.2.4** · [Getting started](#getting-started) · [Releases](https://github.com/asomimlrxd/Starfall/releases) · [RecompLauncher and Quiver](#recomplauncher-and-quiver)
 
 [![Windows setup](https://img.shields.io/badge/Windows-Setup-0078D4?style=for-the-badge)](#windows)
 
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/starfall)
 [![Verified developer on RecompStore](https://recompstore.com/assets/press/verified-dark.svg)](https://recompstore.com/dev/asomimlrxd)
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/3229-orbitals/)
 
 Built on [SwitchRecomp by MZ Labs](docs/SWITCH2RECOMP.md). Starfall is a modified version (December 2026) of [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0.2.1 under the same licence (AGPL v3 with `NOTICE.txt`). Starfall numbers its own releases from v0.1.0.
 
@@ -36,6 +37,7 @@ Starfall is built on [Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp) v0
 - **Frame generation at the game's own resolution (experimental, Windows).** AMD FSR shows a generated picture between two of the
   game's, with no upscaler needed. It can be turned on and off while playing: Esc > Graphics > Frame generation. The launcher downloads
   AMD's files only when you ask for them.
+- **A launcher in your language.** English, Portuguese (Portugal), Spanish, French and simplified Chinese.
 - **The game keeps running when minimized** instead of freezing after a while.
 - **Esc opens an in-game menu** with a Game tab: Resume, Credits and Quit game.
 - **Faster builds on Windows.** Clang is the default compiler, the largest files are compiled first, and an update of the runtime keeps

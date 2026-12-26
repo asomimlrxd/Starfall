@@ -17,6 +17,7 @@ from tkinter import font
 
 from . import look, neo, paint
 from .look import px
+from .words import tr
 
 BG = look.BG
 STYLES = ("code", "shader", "stars")
@@ -63,7 +64,7 @@ class DemoScreen(tk.Canvas):
         body = neo.pick(fam, "Segoe UI", "Barlow", "Noto Sans", "DejaVu Sans", "TkDefaultFont")
         self.f_pct = font.Font(family=self.disp, size=40, weight="bold"); self.f_step = font.Font(family=self.disp, size=13, weight="bold")
         self.f_line = font.Font(family=body, size=11); self.f_small = font.Font(family=body, size=9)
-        self.title = title
+        self.title = tr(title)
         self.style = style if style in STYLES else style_for(title)
         self.lines = LINES[self.style] + SHARED
         self.fraction = 0.0; self.step = ""; self.detail = ""
@@ -130,7 +131,7 @@ class DemoScreen(tk.Canvas):
         self.step_items = []
         self.step_text = self.create_text(left, self.step_y, text="", font=self.f_step, fill=neo.INK, anchor="w")
         self.detail_item = self.create_text(left, self.step_y + px(24), text="", font=self.f_small, fill=neo.MUTED, anchor="w", width=w * 0.45)
-        self.create_text(w * 0.5, h - px(14), text="SwitchRecomp by MZ Labs  ·  your own copy, recompiled on your machine",
+        self.create_text(w * 0.5, h - px(14), text=tr("SwitchRecomp by MZ Labs  ·  your own copy, recompiled on your machine"),
                          font=self.f_small, fill=neo.MUTED, anchor="center")   # on the planet, clear of the orbit
         # the constellation, right: stars along a loose spiral, joined in the order they light
         rnd = random.Random(3)
@@ -235,17 +236,17 @@ class DemoScreen(tk.Canvas):
             now = i + 1 == steps[0]
             colour = neo.SKY if i + 1 < steps[0] else paint.mix(neo.ORANGE, neo.CREAM, wave(t, 0.2)) if now else neo.DIM
             self.itemconfigure(item, image=paint.shape("sparkle" if now else "dot", px(16) if now else px(9), colour))
-        label = self.step.upper()
+        label = tr(self.step).upper()
         if steps:
-            label = f"STEP {steps[0]} OF {steps[1]}" + (f"  ·  {self.detail.rstrip('.…').upper()}" if self.detail else "")
+            label = tr(f"STEP {steps[0]} OF {steps[1]}") + (f"  ·  {tr(self.detail).rstrip('.…').upper()}" if self.detail else "")
         x = px(40) + (len(self.step_items) * px(22) + px(10) if self.step_items else 0)
         self.coords(self.step_text, x, self.step_y)
         self.itemconfigure(self.step_text, text=neo.shortened(label, self.f_step, max(px(60), self.w * 0.50 - x)))
-        self.itemconfigure(self.detail_item, text="" if steps else self.detail)
+        self.itemconfigure(self.detail_item, text="" if steps else tr(self.detail))
         # the line about the task, changing slowly with a fade
         k, age = divmod(t, LINE_EVERY)
         fade = min(1.0, age / 10, (LINE_EVERY - age) / 10) if self.moves else 1.0
-        self.itemconfigure(self.line_item, text=self.lines[k % len(self.lines)], fill=paint.mix(BG, neo.MUTED, fade))
+        self.itemconfigure(self.line_item, text=tr(self.lines[k % len(self.lines)]), fill=paint.mix(BG, neo.MUTED, fade))
         if t % 4 == 0 and self.twinkle:   # the still stars twinkle, a few at a time
             item = self.twinkle[(t // 4) % len(self.twinkle)]
             self.itemconfigure(item, image=paint.shape("dot", px(2), neo.TWINKLE[(t // 4) % 3]))

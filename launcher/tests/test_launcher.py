@@ -53,25 +53,6 @@ class SupportedGameTest(unittest.TestCase):
                 core.install_from_files(data, Path(tmp) / "games", command=["unused"])
 
 
-@unittest.skipUnless(core.WINDOWS, "the addresses are reserved up front on Windows only")
-class AddressCheckTest(unittest.TestCase):
-    def check(self, code, stdout="", binary=core.ADDRESS_CHECK.encode()):
-        with tempfile.TemporaryDirectory() as tmp:
-            runtime = Path(tmp) / "runtime.exe"
-            runtime.write_bytes(b"MZ" + binary)
-            done = SimpleNamespace(returncode=code, stdout=stdout)
-            with patch.object(core.subprocess, "run", return_value=done) as run:
-                core.check_game_addresses(runtime)
-            return run.call_count
-
-    def test_only_a_blocked_address_range_stops_setup(self):
-        self.assertEqual(self.check(0, core.ADDRESS_CHECK + "\n"), 1)
-        self.assertEqual(self.check(1), 1)   # the check itself failed: setup goes on as before
-        self.assertEqual(self.check(3, binary=b"older runtime"), 0)   # it would start the game
-        with self.assertRaisesRegex(core.LauncherError, "(?s)before the long build.*blocked above 2 GB, Windows error 487"):
-            self.check(3, core.ADDRESS_CHECK + "\nblocked above 2 GB, Windows error 487, in the way:\n  80000000-90000000 private\n")
-
-
 class RenameInstallationTest(unittest.TestCase):
     def locked(self, failures, winerror=5):
         calls = []
@@ -814,6 +795,10 @@ class ReportTest(unittest.TestCase):
             "client 8.8.8.8; email player@example.org; ghp_fakestring000999\n",
             encoding="utf-8")
         (self.logs / "launcher.log").write_text("started", encoding="utf-8")
+        shaders = self.profiles.root / "shader-cache" / self.game.ids["main"] / "vk"
+        shaders.mkdir(parents=True)
+        listed = "C\t540b8e7596ce1a1f\nG\t0123456789abcdef\t-\t-\t-\t-\t" + "0123456789abcdef" * 40 + "\n"
+        (shaders / "pipelines.tsv").write_text(listed, encoding="utf-8", newline="")
         with patch("socket.socket", side_effect=AssertionError("unexpected network access")):
             report = reports.create_report({"title": "Écran noir"}, {
                 "game_logs": True, "launcher_logs": True, "version": True, "settings": True,
@@ -829,6 +814,7 @@ class ReportTest(unittest.TestCase):
                 content = bundle.read(row["path"])
                 self.assertEqual(len(content), row["bytes"])
                 self.assertEqual(hashlib.sha256(content).hexdigest(), row["sha256"])
+            self.assertEqual(bundle.read("logs/pipelines.tsv").decode(), listed)
             log = bundle.read("logs/Orbitals.log").decode()
             for sensitive in (str(self.root), str(Path.home()), "sample-secret", "8.8.8.8",
                               "player@example.org", "ghp_fakestring000999"):

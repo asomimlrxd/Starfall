@@ -20,6 +20,7 @@ from configparser import ConfigParser, Error as ConfigError
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import SimpleNamespace
@@ -1637,6 +1638,7 @@ def install_from_files(game_data, install_dir=None, on_progress=lambda step, tot
     check_game_version(game_data / "exefs")
     install_dir = Path(install_dir or REPO / "games").resolve()
     game_dir = Path(game_dir).resolve() if game_dir is not None else install_dir / "Orbitals"
+    native_windows = command is None and WINDOWS
     native_linux = command is None and not WINDOWS and sys.platform.startswith("linux")
     if command is None:
         if WINDOWS:
@@ -1684,6 +1686,9 @@ def install_from_files(game_data, install_dir=None, on_progress=lambda step, tot
     if object_cache is not None:
         env.update(ORBITALS_OBJECT_CACHE=str(object_cache), ORBITALS_NO_COPY_DATA="1")
     env["SWR_REUSE_INSTALLED"] = "1" if reuse_installed else "0"
+    env.pop("SWR_CODE_LAYOUT", None)
+    if native_windows and windows_memory_preflight() == "high":
+        env["SWR_CODE_LAYOUT"] = "high"
     env.pop("SWR_CFLAGS", None)
     if cflags:   # the processor level (cpu_level.py); switchrecomp records it in the module's manifest
         env["SWR_CFLAGS"] = " ".join(cflags)
@@ -1844,33 +1849,54 @@ def check_windows_delete_access(path):
     kernel.CloseHandle(handle)
 
 
-ADDRESS_CHECK = "Orbitals address check v1"
+MEMORY_CHECK = "Orbitals memory check v1"
+MEMORY_CHECK_TRIES = 17     # as many processes as one start of the game: what blocks the range can change from one to the next
 
 
-def check_game_addresses(runtime=None):
-    """Stop before the long build on a PC where Windows does not give the game the addresses it needs (Liftoff #85)."""
-    runtime = runtime or REPO / "bin" / "runtime_win64_win32.exe"
+def windows_memory_preflight(runtime=None):
+    """The layout the game code has to be compiled for on this PC (#85): "high" where Windows gives the game nothing below 2 GB, "low"
+    (the usual one) everywhere else. Stops before the long compilation when neither can work.
+
+    Only the runtime's own answer stops an installation: a missing or older runtime, or one that cannot run, is not judged."""
+    runtime = Path(runtime or REPO / "bin/runtime_win64_win32.exe")
     try:
-        # Older binaries treat unknown arguments as a request to start the game.
         with runtime.open("rb") as binary, mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            if data.find(ADDRESS_CHECK.encode("ascii")) < 0:
-                return
-        result = subprocess.run([str(runtime), "--check-addresses"], cwd=runtime.parent, capture_output=True, text=True,
-                                errors="replace", timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+            # Older binaries treat unknown arguments as a request to start the game.
+            if data.find(MEMORY_CHECK.encode("ascii")) < 0:
+                return "low"
+        lines, high = [], False
+        for _ in range(MEMORY_CHECK_TRIES):
+            result = subprocess.run([str(runtime), "--check-memory"], cwd=runtime.parent, capture_output=True, encoding="utf-8",
+                                    errors="replace", timeout=10, stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            lines = result.stdout.splitlines()
+            if result.returncode != 1 or len(lines) < 2 or lines[0] != MEMORY_CHECK or not lines[1].startswith("blocked "):
+                return "low"
+            high = high or "high ok" in lines
     except (OSError, ValueError, subprocess.SubprocessError):
-        LOG.warning("event=address_check_failed", exc_info=True)
-        return
-    if result.returncode == 3:
-        detail = result.stdout.replace(ADDRESS_CHECK, "").strip()
-        LOG.error("event=address_check_blocked detail=%s", detail)
-        raise LauncherError("Orbitals cannot start on this PC: Windows does not give it the memory addresses it needs, "
-                            "so setup stopped before the long build. Restart Windows and try again. If it still fails, "
-                            f"please report this text:\n\n{detail}")
+        LOG.warning("event=memory_check_unavailable", exc_info=True)
+        return "low"
+    error, used = lines[1].removeprefix("blocked "), [line.removeprefix("used ") for line in lines[2:] if line.startswith("used ")]
+    LOG.error("event=memory_check_blocked error=%s used=%s", error, "; ".join(used) or "nothing listed")
+    if high:
+        LOG.info("event=memory_layout layout=high")
+        return "high"
+    found = "In the way:\n" + "\n".join(used[:8]) if used else "Windows does not say what is in the way."
+    raise LauncherError("Windows cannot give the game the memory addresses it needs on this PC, so it would not start. "
+                        f"Nothing was compiled.\n\n{found}\n(Windows error {error})\n\nRestart the PC and try again. If it "
+                        "still fails, report it with this message.")
+
+
+@lru_cache(maxsize=None)
+def needs_high_layout():
+    """windows_memory_preflight, asked once per run of the launcher: whether an installed module of the usual layout can't start here."""
+    try:
+        return WINDOWS and windows_memory_preflight() == "high"
+    except LauncherError:
+        return False
 
 
 def windows_install_preflight(destination, work, existing=()):
-    """Probe the game's addresses, then a move from staging into the final parent on the actual volume."""
-    check_game_addresses()
+    """Probe a move from staging into the final parent on the actual volume."""
     try:
         for path in existing:
             check_windows_delete_access(path)
@@ -1983,6 +2009,7 @@ def stage_install(source, destination=None, *, from_nup=False, install_dir=None,
                     with tempfile.TemporaryFile(dir=destination):
                         pass  # check write access to the selected folder before running the build
                 if WINDOWS:
+                    windows_memory_preflight()
                     windows_install_preflight(destination, work, [destination] if empty_directory is not None else [])
                     # Code updates and game-data repairs also need local junctions on this volume.
                     for folder in (work, install_dir):

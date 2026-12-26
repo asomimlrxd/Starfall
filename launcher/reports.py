@@ -10,6 +10,7 @@ import platform
 import re
 import shutil
 import subprocess
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -266,6 +267,9 @@ def create_report(fields, include, profiles, game=None, run=None, *, selected_sa
                 files[path] = read_log(log_root, name, paths)
             except (OSError, LauncherError):
                 missing[path] = "Missing or unreadable"
+        if game:   # the shaders this PC met that the kit's list lacks (shader names and drawing states only): they can go in the next list
+            with suppress(OSError, LauncherError):
+                files["logs/pipelines.tsv"] = read_log(profiles.root / "shader-cache" / game.ids["main"] / "vk", "pipelines.tsv", paths)
     if include.get("launcher_logs"):
         for name in ("launcher.log", "launcher.log.1"):
             try:

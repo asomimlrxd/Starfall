@@ -150,32 +150,62 @@ LONG plat_lazy_try(EXCEPTION_POINTERS* e){ return veh_lazy(e); }   /* the NVN la
 /* renderer=vulkan (the NVN layer): the game's addresses become the host's, since the layer reads the game's pointers
    directly. An exe with high-entropy ASLR has nothing below 128 GB but two fixed Windows pages at 7ffe0000 and, now and
    then, its main stack; when that's in the way this copy starts a new one and passes on its exit code. SWR_IDMEM=0/1 */
-static void identity_blockers(char* out, size_t n){   /* what Windows has in the game's range, for the report */
-  size_t k=0; int shown=0; out[0]=0; MEMORY_BASIC_INFORMATION m;
-  for(u64 a=AS_BASE; a<AS_SIZE && VirtualQuery((void*)a,&m,sizeof m); a=(u64)m.BaseAddress+m.RegionSize){
-    if(m.State==MEM_FREE || (a>=0x7FFE0000ull && a<0x7FFF0000ull)) continue;
-    if(shown++==8){ snprintf(out+k,n-k,"\n  ..."); break; }
-    char file[MAX_PATH]=""; if(m.Type==MEM_IMAGE) GetModuleFileNameA((HMODULE)m.AllocationBase,file,sizeof file);
-    int w=snprintf(out+k,n-k,"\n  %llx-%llx %s%s%s",(unsigned long long)a,(unsigned long long)m.BaseAddress+m.RegionSize,
-                   m.Type==MEM_IMAGE?"program":m.Type==MEM_MAPPED?"mapped":"private",file[0]?" ":"",file);
-    if(w<0 || (size_t)w>=n-k) break;
-    k+=(size_t)w; }
-  if(!shown) snprintf(out,n," nothing that Windows lists"); }
-int g_address_check;   /* --check-addresses: the result goes to the launcher, without a message box */
+static int identity_reserve(void){
+  const char* low=getenv("SWR_IDMEM_LOW");   /* 0: a test, as if Windows gave nothing below 2 GB */
+  if(low && *low=='0'){ SetLastError(ERROR_INVALID_ADDRESS); return 0; }
+  void* a=VirtualAlloc((void*)AS_LOW,0x7FFE0000ull-AS_LOW,MEM_RESERVE,PAGE_NOACCESS);
+  void* b=a? VirtualAlloc((void*)0x7FFF0000ull,AS_SIZE-0x7FFF0000ull,MEM_RESERVE,PAGE_NOACCESS) : NULL;
+  if(a && b) return 1;
+  DWORD e=GetLastError(); if(a) VirtualFree(a,0,MEM_RELEASE);
+  SetLastError(e); return 0; }
+
+/* the same without the addresses below 2 GB: enough for a module of the high layout (#85, Windows 11 26H2) */
+static int identity_reserve_high(void){
+  return VirtualAlloc((void*)0x7FFF0000ull,AS_SIZE-0x7FFF0000ull,MEM_RESERVE,PAGE_NOACCESS)!=NULL; }
+
+/* was the installed module compiled for the high layout? Its exported table holds addresses of the game's code */
+static int identity_module_high(void){
+  char p[1200]; snprintf(p,sizeof p,"%s%s_code.dll",g_exedir,g_exename);
+  void* h=plat_dl_open(p); const u64* calls=h? (const u64*)plat_dl_sym(h,"swr_dynamic_calls") : NULL;
+  return calls && *calls>=AS_HIGH; }
+
+/* what sits in the game's address range, one "used <from>-<to> <what>" line each (file names without their folder) */
+static void identity_blockers(char* out, size_t cap){
+  typedef DWORD (WINAPI *MappedName)(HANDLE,LPVOID,LPSTR,DWORD);
+  MappedName mapped=(MappedName)(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"),"K32GetMappedFileNameA");
+  size_t n=0; out[0]=0; MEMORY_BASIC_INFORMATION m; u64 at=AS_LOW;
+  while(at<AS_SIZE && VirtualQuery((void*)at,&m,sizeof m)){
+    u64 from=(u64)m.BaseAddress, to=from+m.RegionSize;
+    if(m.State!=MEM_FREE){
+      void* owner=m.AllocationBase; DWORD type=m.Type; MEMORY_BASIC_INFORMATION k;
+      while(to<AS_SIZE && VirtualQuery((void*)to,&k,sizeof k) && k.State!=MEM_FREE && k.AllocationBase==owner) to+=k.RegionSize;
+      if(from<0x7FFE0000ull || to>0x7FFF0000ull){   /* Windows' own fixed pages are left out of the reservation */
+        char file[1024]=""; const char* what= type==MEM_PRIVATE? "private memory" : "shared memory";
+        if(type!=MEM_PRIVATE && mapped && mapped(GetCurrentProcess(),owner,file,sizeof file-1)){
+          char* s=strrchr(file,'\\'); what= s? s+1 : file; }
+        int w=snprintf(out+n,cap-n,"used %llx-%llx %s\n",(unsigned long long)from,(unsigned long long)to,what);
+        if(w<0 || (size_t)w>=cap-n){ out[n]=0; return; }
+        n+=(size_t)w; } }
+    at=to; } }
+
+/* --check-memory: can this PC give the game its addresses? Liftoff asks before the long compilation (#85). One try:
+   the caller starts a new process for the next one, as a start of the game does */
+int plat_identity_check(void){
+  if(identity_reserve()){ puts("ok"); return 0; }
+  DWORD e=GetLastError(); char used[1200]; identity_blockers(used,sizeof used);
+  printf("blocked %lu\n%s%s",e,identity_reserve_high()? "high ok\n" : "",used); return 1; }
+
 int plat_identity_early(void){
   extern int g_identity_mem; const char* gb=getenv("SWR_GPU"); const char* id=getenv("SWR_IDMEM");
   if(id? !atoi(id) : !(gb && !strcmp(gb,"nvn"))) return 0;
-  void* a=VirtualAlloc((void*)AS_BASE,0x7FFE0000ull-AS_BASE,MEM_RESERVE,PAGE_NOACCESS);
-  void* b=a? VirtualAlloc((void*)0x7FFF0000ull,AS_SIZE-0x7FFF0000ull,MEM_RESERVE,PAGE_NOACCESS) : NULL;
-  DWORD err=GetLastError();
-  if(a==(void*)AS_BASE && b==(void*)0x7FFF0000ull){ g_identity_mem=1; return 1; }
+  if(identity_reserve()){ g_identity_mem=1; return 1; }
+  DWORD error=GetLastError(); int high=identity_reserve_high();
+  if(high && identity_module_high()){ g_as_base=AS_HIGH; g_identity_mem=1; return 1; }
   char tries[16]; DWORD n=GetEnvironmentVariableA("SWR_IDMEM_TRY",tries,sizeof tries); int t= n? atoi(tries) : 0;
-  if(t>=16){
-    char in[3200]; const char* half= a? "above" : "below"; if(a) VirtualFree(a,0,MEM_RELEASE);
-    identity_blockers(in,sizeof in);
-    if(g_address_check){ printf("blocked %s 2 GB, Windows error %lu, in the way:%s\n",half,err,in); fflush(stdout); ExitProcess(3); }
-    fatal("Could not reserve the game's addresses (below %llu GB) after %d tries.\nBlocked %s 2 GB, Windows error %lu, in the way:%s",
-          (unsigned long long)(AS_SIZE>>30),t,half,err,in); }
+  if(t>=16){ char used[1200]; if(high) VirtualFree((void*)0x7FFF0000ull,0,MEM_RELEASE);   /* ours is not in the way */
+    identity_blockers(used,sizeof used);
+    fatal("Could not reserve the game's addresses (below %llu GB) after %d tries (Windows error %lu).\n%s%s",(unsigned long long)(AS_SIZE>>30),t,error,
+      high? "The game code has to be compiled for other addresses on this PC: start Starfall again and choose Update and play.\n" : "",used); }
   snprintf(tries,sizeof tries,"%d",t+1); SetEnvironmentVariableA("SWR_IDMEM_TRY",tries);
   STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si,0,sizeof si); si.cb=sizeof si;
   if(!CreateProcessA(NULL,GetCommandLineA(),NULL,NULL,TRUE,0,NULL,NULL,&si,&pi)) fatal("Could not restart the game (error %lu).",GetLastError());
@@ -724,6 +754,8 @@ u64 plat_vm_committed_run(u64 a, u64 max_pages){ _Atomic u64* b=atomic_load(&g_c
 int plat_vm_commit(u8* p, u64 size){ int r=mprotect(p,size,PROT_READ|PROT_WRITE); if(!r) cbits_set((u64)(uintptr_t)p,size,1); return r; }
 /* renderer=vulkan (the NVN layer): the game's addresses become the host's. Linux keeps the exe and libraries far above
    128 GB, so the range is normally free; MAP_FIXED_NOREPLACE never takes over a mapping that is there */
+int plat_identity_check(void){ puts("ok"); return 0; }   /* only Windows asks before an installation */
+
 int plat_identity_early(void){
   extern int g_identity_mem; const char* gb=getenv("SWR_GPU"); const char* id=getenv("SWR_IDMEM");
   if(id? !atoi(id) : !(gb && !strcmp(gb,"nvn"))) return 0;

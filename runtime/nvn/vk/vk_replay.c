@@ -2230,10 +2230,30 @@ static void dispatch_watch(VkCommandBuffer cb, const vks_shader *cs, int phase) 
         else if (bb->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER && bb->kind == VKB_SBUF && bb->reg >= 0 && bb->reg < 16) { a = S->ssbo[5][bb->reg].addr; n = S->ssbo[5][bb->reg].size; }
         if (a && n) vkw_dnote(cb, key, bb->binding | (uint32_t)phase << 16, a, (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n)); }
 }
+// The first dispatch of a compute shader waits for its pipeline. The commands that follow in this submission often bind other new ones, which would each
+// stop the replay in turn: look for them and make them all at once (vkp_compute_ahead). NXRT_VK_COMPUTE_AHEAD=0: one at a time
+static const uint64_t *g_rest; static int g_nrest;
+void vkr_exec_rest(const uint64_t *handles, int n) { g_rest = handles; g_nrest = n; }
+static int scan_programs(const uint8_t *p, int depth, uint64_t *budget, const prog_t **progs, int *n, int cap);
+static void compute_ahead(const p_dispatch *dp, const vks_shader *first) {
+    enum { PROGRAMS = 1024, MAKE = 32 };
+    const prog_t *progs[PROGRAMS]; const vks_shader *cs[MAKE] = {first}; int np = 0, n = 1; uint64_t budget = 1u << 20;
+    const uint8_t *p = (const uint8_t *)dp - sizeof(op_hdr); op_hdr h; memcpy(&h, p, sizeof h);
+    int bad = scan_programs(p + h.size, 0, &budget, progs, &np, PROGRAMS);
+    for (int i = 0; i < g_nrest && !bad; i++) if (g_rest[i]) bad = scan_programs((const uint8_t *)(uintptr_t)g_rest[i], 0, &budget, progs, &np, PROGRAMS);
+    for (int i = 0; i < np && n < MAKE; i++) {
+        const vks_shader *c = progs[i]->nstage == 1 ? prog_stage(progs[i], VKS_CS) : NULL; int seen = !c || vkp_compute_made(c);   // (a compute program has one stage)
+        for (int k = 0; k < n && !seen; k++) seen = cs[k] == c;
+        if (!seen) cs[n++] = c;
+    }
+    if (n > 1) vkp_compute_ahead(cs, n);
+}
 static void dispatch(const p_dispatch *dp) {
     const vks_shader *cs = S->cprog ? prog_stage(S->cprog, VKS_CS) : NULL;
     if (!cs) { g_st.skip_no_shader++; return; }
     cs = typed_cs(cs);
+    static int ahead = -1; if (ahead < 0) ahead = vkc_int("compute_ahead", 1);
+    if (ahead && !vkp_compute_made(cs)) compute_ahead(dp, cs);
     VkPipelineLayout layout; VkPipeline pipe = vkp_compute(cs, &layout);
     if (!pipe) return;
     PASS_END();

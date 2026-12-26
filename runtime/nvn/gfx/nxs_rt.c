@@ -97,15 +97,20 @@ static int chain_of(char *out, size_t n) {
     size_t k = 0; while (k + 1 < n && c[k] && c[k] != '\n' && c[k] != '\r') { out[k] = c[k]; k++; } out[k] = 0;
     free(c); return k > 0;
 }
-static int load(ent *e) {   // g_lk held: the cache's entry, when it exists and its chain is the cache's
-    char base[1100], p[1200], chain[64]; snprintf(base, sizeof base, "%s\\vk\\%s", g_cache, e->key);
+static int read_entry(const char *key, nxs_shader *sh, int *stale) {   // the cache's files for key, when they exist and their chain is the cache's
+    char base[1100], p[1200], chain[64]; snprintf(base, sizeof base, "%s\\vk\\%s", g_cache, key);
     snprintf(p, sizeof p, "%s.json", base); size_t jn, sn; char *j = slurp(p, &jn, 1);
     if (!j) return 0;
     snprintf(p, sizeof p, "%s.spv", base); char *s = slurp(p, &sn, 0);
     const char *c = strstr(j, "\"chain\": \"");
     int ok = s && sn >= 20 && !(sn & 3) && chain_of(chain, sizeof chain) && c && !strncmp(c + 10, chain, strlen(chain)) && c[10 + strlen(chain)] == '"';
-    if (!ok) { if (s && j && c) g_n.stale++; free(j); free(s); return 0; }
-    e->sh = (nxs_shader){{0}, (const uint8_t *)s, sn, j, jn}; snprintf(e->sh.key, sizeof e->sh.key, "%s", e->key);
+    if (!ok) { *stale = s && j && c; free(j); free(s); return 0; }
+    *sh = (nxs_shader){{0}, (const uint8_t *)s, sn, j, jn}; snprintf(sh->key, sizeof sh->key, "%s", key);
+    return 1;
+}
+static int load(ent *e) {   // g_lk held
+    int stale = 0;
+    if (!read_entry(e->key, &e->sh, &stale)) { g_n.stale += stale; return 0; }
     e->state = E_FOUND; g_n.keys++;
     return 1;
 }
@@ -263,10 +268,18 @@ const nxs_shader *nxs_peek(const char *key) {
     init();
     if (!g_on || !key || strlen(key) != 16) return NULL;
     AcquireSRWLockExclusive(&g_lk);
-    ent *e = find(key, 1); const nxs_shader *r = NULL;
-    if (e->state == E_FOUND || (e->state == E_UNKNOWN && load(e))) r = &e->sh;
+    ent *e = find(key, 1); int state = e->state;   // (entries stay for the run)
     ReleaseSRWLockExclusive(&g_lk);
-    return r;
+    if (state != E_UNKNOWN) return state == E_FOUND ? &e->sh : NULL;
+    // read outside the lock: the first start after the PC boots reads about 1500 shaders from the disk, and the prewarm's threads (and the replay) waited in turn
+    nxs_shader sh; int stale = 0, ok = read_entry(key, &sh, &stale);
+    AcquireSRWLockExclusive(&g_lk);
+    g_n.stale += stale;
+    if (ok && e->state != E_FOUND) { e->sh = sh; e->state = E_FOUND; g_n.keys++; ok = 0; }
+    int found = e->state == E_FOUND;
+    ReleaseSRWLockExclusive(&g_lk);
+    if (ok) { free((void *)sh.spv); free((void *)sh.json); }   // another thread was first
+    return found ? &e->sh : NULL;
 }
 static int stage_key(const prog_t *p, unsigned i, char key[17]) {
     static const char hex[] = "0123456789abcdef";

@@ -63,7 +63,7 @@ class ClangTest(unittest.TestCase):
             raise OSError("stop")
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(core.subprocess, "Popen", side_effect=fake), \
                 mock.patch.object(core, "source_lacks", return_value=()), mock.patch.object(core, "check_game_version"), \
-                mock.patch.object(core, "install_jobs", return_value=4):
+                mock.patch.object(core, "install_jobs", return_value=4), mock.patch.object(core, "windows_memory_preflight", return_value="low"):
             for clang in (False, True, None):
                 with self.assertRaises(OSError):
                     core.install_from_files(tmp, Path(tmp) / "games", clang=clang)

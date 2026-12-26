@@ -11,7 +11,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from . import RELEASE, VERSION, code_update, core, cpu_level, desktop, dialogs
+from . import RELEASE, VERSION, code_update, core, cpu_level, desktop, dialogs, words
 from .core import (DEFAULT_SETTINGS, LOG, REPO, WINDOWS, InstallationLinksMissing, LauncherError, NupProgress,
                    Profiles, check_update, detect_installation, download_update, finish_session, game_source, game_supported, UNSUPPORTED_GAME_TEXT,
                    inspect_install_destination, install_fraction, installation, json_bytes, latest_run, launch,
@@ -30,6 +30,7 @@ from .reports import gpu_info, system_info
 from .rows import TextRow
 from .shader_text import SHADER_PREP_TEXT, shader_progress, shader_progress_text
 from .tasks import Pace, Stopped, Task, counted
+from .words import tr
 
 NUP_DEMO = "RECOMPILING FROM NUP"
 NUP_EXTRACTION_SHARE = 0.15
@@ -53,11 +54,12 @@ class Launcher:
     version = VERSION
     spoken = staticmethod(spoken)
 
-    def __init__(self, root, local, selected=None, *, kit=None, runtime_override=None):
+    def __init__(self, root, local, selected=None, *, kit=None, runtime_override=None, language="en"):
         self.root = root
         self.local = local
         self.runtime_override = runtime_override
         self.profiles = Profiles(local, kit=kit)
+        words.use(self.profiles.data.get("language", language))
         self.game = None
         self.notice = None           # a Card the title screen shows until it is dismissed (a failure)
         self.update_info = self.update_kit = None; self.update_answer = ""; self.update_later = False
@@ -73,7 +75,7 @@ class Launcher:
         self.run = None
         self.active_page = "Home"
         self.demo = None; self.demo_title = None; self.demo_state = (0.0, "", "")   # the demo screen of a long task (demo.py)
-        self.page_state = tk.StringVar()
+        self.page_state = words.Said(root)
         self.events = queue.Queue()
         self.calls = queue.Queue()   # functions other threads want run on this one (post)
         self.pending = {}            # settings changed and not written yet (keep, flush)
@@ -542,7 +544,7 @@ class Launcher:
 
     def button(self, parent, title, callback, *, style="TButton"):
         ground = "Card." if parent.cget("bg") == PANEL else ""
-        button = ttk.Button(parent, text=title.upper(), style=ground + style, command=lambda: self.action(callback))
+        button = ttk.Button(parent, text=tr(title).upper(), style=ground + style, command=lambda: self.action(callback))
         button.bind("<Return>", lambda _: button.invoke())
         for key, x, y in (("<Left>", -1, 0), ("<Right>", 1, 0), ("<Up>", 0, -1), ("<Down>", 0, 1)):
             button.bind(key, lambda e, x=x, y=y: dialogs.toward(button, x, y, button.winfo_toplevel()) and "break")
@@ -694,14 +696,14 @@ class Launcher:
 
     def locate(self):
         self.guard()
-        path = filedialog.askdirectory(parent=self.root, title="Select the folder with the compiled Orbitals game")
+        path = filedialog.askdirectory(parent=self.root, title=tr("Select the folder with the compiled Orbitals game"))
         if path:
             root = Path(path)
             try:
                 game = installation(root)
             except InstallationLinksMissing:
                 source = filedialog.askdirectory(parent=self.root,
-                                                 title="Select the original extracted game (ExeFS and RomFS)")
+                                                 title=tr("Select the original extracted game (ExeFS and RomFS)"))
                 if not source:
                     return
                 try:
