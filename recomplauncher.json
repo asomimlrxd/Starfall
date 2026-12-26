@@ -13,7 +13,8 @@
   ],
   "start": {
     "program": ["AppRun", "Orbitals-Launcher.sh", "Orbitals-Launcher.bat", "OrbitalsPCRecomp-x86_64.AppImage"],
-    "args": ["--play", "--data", "{data}"]
+    "args": ["--play", "--data", "{data}"],
+    "opens": "game"
   },
   "prepare": {
     "program": ["AppRun", "Orbitals-Launcher.sh", "Orbitals-Launcher.bat", "OrbitalsPCRecomp-x86_64.AppImage"],

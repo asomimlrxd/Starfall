@@ -126,6 +126,10 @@ class RecompLauncherTest(unittest.TestCase):
         game = next(row for row in manifest["inputs"] if row["id"] == "game")
         self.assertEqual(game["check"]["nup_build_id"], core.SUPPORTED_MAIN_BUILD)
 
+    def test_manifest_says_play_opens_the_game(self):
+        manifest = json.loads((core.REPO / "recomplauncher.json").read_text(encoding="utf-8"))
+        self.assertEqual((manifest["start"]["opens"], manifest["start"]["args"][0]), ("game", "--play"))
+
     def test_update_only_nup_reports_that_the_base_game_is_missing(self):
         archive = self.root / "update.nup"
         archive.write_bytes(package_archive([(1, {("exefs", "main"): b"update"}, {})]))

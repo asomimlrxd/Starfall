@@ -15,6 +15,7 @@ From v0.2.0 or v0.2.1 only the files that changed are compiled, as with v0.2.2; 
   found out after the whole build (Liftoff #85). Setup now stops at the start and says what is in the way. This does not make the game
   run on those PCs.
 - If the picture stops because the graphics driver is still compiling a shader, `Orbitals.log` names the shader and says for how long.
+- RecompLauncher's page says again that Play opens the game itself (Straight to Game).
 
 ## Starfall v0.2.2
 
