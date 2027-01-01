@@ -11,6 +11,7 @@
 #include <limits.h>
 #if defined(_WIN32)
 #include <mmsystem.h>
+#include <stdbool.h>
 #else
 #include <dlfcn.h>
 #endif
@@ -57,9 +58,76 @@ static int audio_stopping(void){ return __atomic_load_n(&host_stop,__ATOMIC_ACQU
 #if defined(_WIN32)
 #define HOST_N 16
 static unsigned host_inflight=HOST_N;
+typedef struct SDL_AudioStream SDL_AudioStream;
+typedef struct { int format,channels,freq; } SdlAudioSpec;
+typedef void (*SdlAudioCallback)(void*,SDL_AudioStream*,int,int);
+static struct {
+  bool (*InitSubSystem)(u32);
+  const char* (*GetCurrentAudioDriver)(void);
+  SDL_AudioStream* (*OpenAudioDeviceStream)(u32,const SdlAudioSpec*,SdlAudioCallback,void*);
+  bool (*ResumeAudioStreamDevice)(SDL_AudioStream*);
+  void (*DestroyAudioStream)(SDL_AudioStream*);
+  int (*GetAudioStreamQueued)(SDL_AudioStream*);
+  bool (*PutAudioStreamData)(SDL_AudioStream*,const void*,int);
+  const char* (*GetError)(void);
+} win_audio;
+static HMODULE win_audio_lib;
+static SDL_AudioStream* win_stream;
+static u64 win_submitted_frames;
+static unsigned host_generation;
+
+/* SDL3 is already shipped with the Windows runtime. Its default playback stream
+   uses WASAPI on current Windows and converts to the endpoint's mix format. */
+static int open_sdl_audio(void){
+  if(!win_audio_lib){
+    HMODULE lib=LoadLibraryExW(L"SDL3.dll",NULL,LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!lib) return 0;
+#define AUDIO_BIND(name) do { \
+      win_audio.name=(__typeof__(win_audio.name))GetProcAddress(lib,"SDL_" #name); \
+      if(!win_audio.name){ FreeLibrary(lib); return 0; } \
+    } while(0)
+    AUDIO_BIND(InitSubSystem);
+    AUDIO_BIND(GetCurrentAudioDriver);
+    AUDIO_BIND(OpenAudioDeviceStream);
+    AUDIO_BIND(ResumeAudioStreamDevice);
+    AUDIO_BIND(DestroyAudioStream);
+    AUDIO_BIND(GetAudioStreamQueued);
+    AUDIO_BIND(PutAudioStreamData);
+    AUDIO_BIND(GetError);
+#undef AUDIO_BIND
+    if(!win_audio.InitSubSystem(0x10)){ /* SDL_INIT_AUDIO */
+      WARN("audio: SDL3 initialization failed: %s\n",win_audio.GetError());
+      FreeLibrary(lib);
+      return 0;
+    }
+    win_audio_lib=lib;
+  }
+  const SdlAudioSpec spec={0x8010,2,48000}; /* SDL_AUDIO_S16LE */
+  win_stream=win_audio.OpenAudioDeviceStream(0xffffffffu,&spec,NULL,NULL); /* default playback device */
+  if(!win_stream || !win_audio.ResumeAudioStreamDevice(win_stream)){
+    WARN("audio: SDL3 default playback failed: %s\n",win_audio.GetError());
+    if(win_stream) win_audio.DestroyAudioStream(win_stream);
+    win_stream=NULL;
+    return 0;
+  }
+  win_submitted_frames=0;
+  LOG("audio: Windows SDL3 (%s), default playback, 48000 Hz stereo PCM16\n",win_audio.GetCurrentAudioDriver());
+  return 1;
+}
+
 static HWAVEOUT device; static WAVEHDR hdr[HOST_N]; static i16 host_pcm[HOST_N][SWR_AUDIO_FRAMES*2]; static unsigned host_next;
-static void device_close(void){ if(!device) return; waveOutReset(device); for(int i=0;i<HOST_N;i++) waveOutUnprepareHeader(device,&hdr[i],sizeof hdr[i]); waveOutClose(device); device=NULL; }
-static int host_open(void){ WAVEFORMATEX f; memset(&f,0,sizeof f); f.wFormatTag=WAVE_FORMAT_PCM; f.nChannels=2; f.nSamplesPerSec=48000; f.wBitsPerSample=16; f.nBlockAlign=4; f.nAvgBytesPerSec=192000;
+static void device_close(void){
+  if(win_stream){ win_audio.DestroyAudioStream(win_stream); win_stream=NULL; }
+  if(!device) return;
+  waveOutReset(device);
+  for(int i=0;i<HOST_N;i++) waveOutUnprepareHeader(device,&hdr[i],sizeof hdr[i]);
+  waveOutClose(device);
+  device=NULL;
+}
+static int host_open(void){
+  host_generation++;
+  if(open_sdl_audio()) return 1;
+  WAVEFORMATEX f; memset(&f,0,sizeof f); f.wFormatTag=WAVE_FORMAT_PCM; f.nChannels=2; f.nSamplesPerSec=48000; f.wBitsPerSample=16; f.nBlockAlign=4; f.nAvgBytesPerSec=192000;
   MMRESULT r=waveOutOpen(&device,WAVE_MAPPER,&f,0,0,CALLBACK_NULL);
   if(r){ WARN("audio: waveOutOpen failed (%u), keeping audio timing without output\n",(unsigned)r); return 0; }
   for(int i=0;i<HOST_N;i++){ memset(&hdr[i],0,sizeof hdr[i]); hdr[i].lpData=(LPSTR)host_pcm[i]; hdr[i].dwBufferLength=sizeof host_pcm[i];
@@ -100,19 +168,31 @@ static int host_open(void){ setenv("SDL_NO_SIGNAL_HANDLERS","1",0);   /* SIGTERM
 }
 #endif
 #if defined(_WIN32)
-/* what the device itself played, in frames, and the wall time it took: a device clock that does not run at 48000 Hz (a DAC
-   set to another rate behind a driver that does not convert) shows here as a rate away from 1 */
+/* Count source frames consumed by SDL, or hardware position for waveOut. */
 static void device_clock_log(void){
-  static unsigned long long last_frames; static u64 last_ns; static int have;
+  static u64 last_frames,last_ns;
+  static unsigned last_generation;
+  u64 frames=0;
+  int valid=0;
   pm_lock(&host_lock);
-  MMTIME t; memset(&t,0,sizeof t); t.wType=TIME_SAMPLES;
-  MMRESULT r=device? waveOutGetPosition(device,&t,sizeof t) : MMSYSERR_INVALHANDLE;
+  int stream_active=win_stream!=NULL;
+  unsigned generation=host_generation;
+  if(win_stream){
+    int bytes=win_audio.GetAudioStreamQueued(win_stream);
+    if(bytes>=0 && (u64)bytes/4<=win_submitted_frames){ frames=win_submitted_frames-(u64)bytes/4; valid=1; }
+  } else if(device){
+    MMTIME t={0}; t.wType=TIME_SAMPLES;
+    if(!waveOutGetPosition(device,&t,sizeof t) && t.wType==TIME_SAMPLES){ frames=t.u.sample; valid=1; }
+  }
   pm_unlock(&host_lock);
-  if(r || t.wType!=TIME_SAMPLES) return;
-  u64 now=plat_ns(); unsigned long long frames=t.u.sample;
-  if(have && now>last_ns && frames>=last_frames)
-    LOG("audio: device played %llu frames in %.2f s, %.4f of 48000 Hz\n",frames-last_frames,(now-last_ns)/1e9,(double)(frames-last_frames)/((now-last_ns)/1e9)/48000.0);
-  last_frames=frames; last_ns=now; have=1;
+  if(!valid) return;
+  u64 now=plat_ns();
+  if(last_ns && generation==last_generation && now>last_ns && frames>=last_frames){
+    double seconds=(now-last_ns)/1e9;
+    LOG("audio: %s %llu frames in %.2f s, %.4f of 48000 Hz\n",stream_active?"SDL3 consumed":"device played",
+        (unsigned long long)(frames-last_frames),seconds,(double)(frames-last_frames)/seconds/48000.0);
+  }
+  last_frames=frames; last_ns=now; last_generation=generation;
 }
 #endif
 static void host_lost(const char* reason){
@@ -132,27 +212,39 @@ static void host_write(const float* samples,unsigned frames){
   }
   if(!host_ready || audio_stopping()){ pm_unlock(&host_lock); return; }
   u64 deadline=plat_ns()+500000000ull;
+  i16 pcm[SWR_AUDIO_FRAMES*2];
+  i16* dst=pcm;
 #if defined(_WIN32)
-  unsigned k=host_next; WAVEHDR* h=&hdr[k];
-  /* the output worker holds on to this packet until the device has a free slot. with a low latency source only
-     host_inflight packets (5 ms each) wait in the device */
-  for(;;){
-    unsigned busy=0; for(int i=0;i<HOST_N;i++) if((hdr[i].dwFlags&WHDR_INQUEUE) && !(hdr[i].dwFlags&WHDR_DONE)) busy++;
-    int slot_busy=(h->dwFlags&WHDR_INQUEUE) && !(h->dwFlags&WHDR_DONE);
-    if((!slot_busy && busy<__atomic_load_n(&host_inflight,__ATOMIC_RELAXED)) || audio_stopping()) break;
-    if(plat_ns()>=deadline){ host_lost("waveOut stopped consuming output"); pm_unlock(&host_lock); return; }
-    plat_sleep_ns(1000000);
+  WAVEHDR* h=NULL;
+  if(win_stream){
+    while(!audio_stopping()){
+      int queued=win_audio.GetAudioStreamQueued(win_stream);
+      if(queued<0){ host_lost(win_audio.GetError()); pm_unlock(&host_lock); return; }
+      unsigned cap=__atomic_load_n(&host_inflight,__ATOMIC_RELAXED)*sizeof pcm;
+      if((unsigned)queued+frames*4<=cap) break;
+      if(plat_ns()>=deadline){ host_lost("SDL3 stopped consuming output"); pm_unlock(&host_lock); return; }
+      plat_sleep_ns(1000000);
+    }
+  } else {
+    h=&hdr[host_next];
+    /* Each queued waveOut header owns one packet until the device returns it. */
+    while(!audio_stopping()){
+      unsigned busy=0;
+      for(int i=0;i<HOST_N;i++) if((hdr[i].dwFlags&WHDR_INQUEUE) && !(hdr[i].dwFlags&WHDR_DONE)) busy++;
+      int slot_busy=(h->dwFlags&WHDR_INQUEUE) && !(h->dwFlags&WHDR_DONE);
+      if(!slot_busy && busy<__atomic_load_n(&host_inflight,__ATOMIC_RELAXED)) break;
+      if(plat_ns()>=deadline){ host_lost("waveOut stopped consuming output"); pm_unlock(&host_lock); return; }
+      plat_sleep_ns(1000000);
+    }
+    dst=host_pcm[host_next];
   }
-  if(audio_stopping()){ pm_unlock(&host_lock); return; }
-  i16* dst=host_pcm[k];
 #else
   while(sdl.queued(device)>48000*4/20 && !audio_stopping()){
     if(plat_ns()>=deadline){ host_lost("SDL2 stopped consuming output"); pm_unlock(&host_lock); return; }
     plat_sleep_ns(1000000);
   }
-  if(audio_stopping()){ pm_unlock(&host_lock); return; }
-  i16 dst[SWR_AUDIO_FRAMES*2];
 #endif
+  if(audio_stopping()){ pm_unlock(&host_lock); return; }
   host_gain=swr_audio_gain(samples,frames,host_gain);
   /* Host volume is applied after the limiter. The mixer, recordings and PCM diagnostics keep their original levels. */
   int percent=host_force_mute?0:swr_audio_volume();
@@ -160,13 +252,18 @@ static void host_write(const float* samples,unsigned frames){
   if(!percent) memset(dst,0,(size_t)frames*4);
   else for(unsigned i=0;i<frames*2;i++){ float x=samples[i]*output_gain; if(!isfinite(x)) x=0; if(x>1) x=1; if(x< -1) x=-1; dst[i]=(i16)lrintf(x*32767); }
 #if defined(_WIN32)
-  h->dwBufferLength=frames*4;
-  MMRESULT r=waveOutWrite(device,h,sizeof *h);
-  if(!r) host_next=(k+1)%HOST_N;
-  else{
-    char reason[64];
-    snprintf(reason,sizeof reason,"waveOutWrite failed (%u)",(unsigned)r);
-    host_lost(reason);
+  if(win_stream){
+    if(win_audio.PutAudioStreamData(win_stream,dst,(int)(frames*4))) win_submitted_frames+=frames;
+    else host_lost(win_audio.GetError());
+  } else {
+    h->dwBufferLength=frames*4;
+    MMRESULT r=waveOutWrite(device,h,sizeof *h);
+    if(!r) host_next=(host_next+1)%HOST_N;
+    else{
+      char reason[64];
+      snprintf(reason,sizeof reason,"waveOutWrite failed (%u)",(unsigned)r);
+      host_lost(reason);
+    }
   }
 #else
   if(sdl.queue(device,dst,frames*4)!=0) host_lost(sdl.error());
